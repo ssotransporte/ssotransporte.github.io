@@ -9,6 +9,11 @@
   <title>SSO - Transporte</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="favicon.ico">
+  <script>
+    try { var p = JSON.parse(localStorage.getItem('ssot_prefs') || '{}'); var t = p.theme || 'light';
+      if (t === 'auto') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+  </script>
   <link rel="stylesheet" href="css/app.css">
   <script type="module" src="js/app.js"></script>
 </head>
@@ -24,6 +29,7 @@
       <form id="login-form" autocomplete="on">
         <input type="email" id="login-email" placeholder="E-mail" required autocomplete="username" inputmode="email">
         <input type="password" id="login-password" placeholder="Senha" required autocomplete="current-password">
+        <a class="link-small" href="https://ssotransporte.github.io/ajuda.html" target="_blank" rel="noopener">Esqueci minha senha</a>
         <button type="submit" class="btn btn-primary" id="login-btn">Entrar</button>
       </form>
 
@@ -35,6 +41,8 @@
       </button>
 
       <p id="login-error" class="error hidden"></p>
+      <p class="login-foot">Ainda não tem acesso?<br>
+        <a href="https://ssotransporte.github.io/requerimento.html" target="_blank" rel="noopener">Solicitar acesso</a></p>
     </div>
   </div>
 
@@ -80,17 +88,62 @@
 
       <section id="tab-configuracoes" class="tab-panel">
         <div class="settings-container">
-          <div class="settings-card">
-            <h3>Minha conta</h3>
-            <div id="config-user-info"></div>
+
+          <div class="settings-card profile-card">
+            <div class="avatar" id="cfg-avatar">?</div>
+            <div class="profile-info">
+              <div class="profile-name" id="cfg-name">Usuário</div>
+              <div class="profile-mail" id="cfg-email"></div>
+              <div class="profile-tag" id="cfg-provider"></div>
+            </div>
           </div>
+
           <div class="settings-card">
-            <h3>Alterar senha</h3>
-            <input type="password" id="new-password" placeholder="Nova senha (mín. 6 caracteres)" autocomplete="new-password">
-            <button id="btn-change-password" class="btn btn-primary">Atualizar senha</button>
-            <p id="password-msg" class="msg-text"></p>
+            <h3><i class="cfg-ico" data-icon="palette"></i> Aparência</h3>
+            <label class="field-label" for="cfg-theme">Tema</label>
+            <select id="cfg-theme">
+              <option value="light">Claro</option>
+              <option value="dark">Escuro</option>
+              <option value="auto">Automático (do aparelho)</option>
+            </select>
+            <label class="switch-row">
+              <span><strong>Lista compacta</strong><small>Cartões menores para ver mais registros</small></span>
+              <input type="checkbox" id="cfg-compact" class="switch">
+            </label>
+            <label class="switch-row">
+              <span><strong>Mostrar resumo no topo</strong><small>Gasto total, litros, consumo e registros</small></span>
+              <input type="checkbox" id="cfg-summary" class="switch">
+            </label>
           </div>
-          <button id="config-logout" class="btn btn-secondary">Sair da conta</button>
+
+          <div class="settings-card">
+            <h3><i class="cfg-ico" data-icon="car"></i> Veículo</h3>
+            <label class="field-label" for="cfg-vehicle">Veículo ao abrir o app</label>
+            <select id="cfg-vehicle"></select>
+            <small class="hint">As preferências ficam salvas neste aparelho.</small>
+          </div>
+
+          <div class="settings-card">
+            <h3><i class="cfg-ico" data-icon="info"></i> Status do sistema</h3>
+            <div class="info-grid">
+              <div class="info-item"><div class="info-label">Conexão</div><div class="info-value" id="cfg-net">Online</div></div>
+              <div class="info-item"><div class="info-label">Última sincronização</div><div class="info-value" id="cfg-sync">—</div></div>
+              <div class="info-item"><div class="info-label">Versão do app</div><div class="info-value" id="cfg-version">—</div></div>
+              <div class="info-item"><div class="info-label">Registros</div><div class="info-value" id="cfg-count">—</div></div>
+            </div>
+            <button class="btn btn-secondary btn-row hidden" id="cfg-install" type="button"><i class="cfg-ico" data-icon="download"></i> Instalar aplicativo</button>
+            <button class="btn btn-secondary btn-row" id="cfg-refresh" type="button"><i class="cfg-ico" data-icon="refresh"></i> Atualizar aplicativo</button>
+            <small class="hint">No iPhone: toque em Compartilhar e depois em “Adicionar à Tela de Início”.</small>
+          </div>
+
+          <div class="settings-card">
+            <h3><i class="cfg-ico" data-icon="help"></i> Ajuda e acesso</h3>
+            <a class="link-row" href="https://ssotransporte.github.io/ajuda.html" target="_blank" rel="noopener"><span>Central de ajuda / alterar senha</span><i class="cfg-ico" data-icon="chevron"></i></a>
+            <a class="link-row" href="https://ssotransporte.github.io/requerimento.html" target="_blank" rel="noopener"><span>Solicitar acesso</span><i class="cfg-ico" data-icon="chevron"></i></a>
+            <a class="link-row" href="https://ssotransporte.github.io/" target="_blank" rel="noopener"><span>Abrir o site principal</span><i class="cfg-ico" data-icon="chevron"></i></a>
+          </div>
+
+          <button id="config-logout" class="btn btn-danger" type="button">Sair da conta</button>
         </div>
       </section>
     </main>
@@ -128,10 +181,10 @@
         <div class="sheet-grabber"></div>
         <div class="action-sheet-header">O que deseja registrar?</div>
         <div class="action-sheet-grid">
-          <button class="action-item" data-action="abastecimento"><i class="ico ico-fuel">⛽</i><span>Abastecimento</span></button>
-          <button class="action-item" data-action="percurso"><i class="ico ico-route">📍</i><span>Percurso</span></button>
-          <button class="action-item" data-action="servico"><i class="ico ico-service">🔧</i><span>Serviço</span></button>
-          <button class="action-item" data-action="checklist"><i class="ico ico-check">✅</i><span>Checklist</span></button>
+          <button class="action-item" data-action="abastecimento"><i class="ico ico-fuel" data-icon="fuel"></i><span>Abastecimento</span></button>
+          <button class="action-item" data-action="percurso"><i class="ico ico-route" data-icon="route"></i><span>Percurso</span></button>
+          <button class="action-item" data-action="servico"><i class="ico ico-service" data-icon="service"></i><span>Serviço</span></button>
+          <button class="action-item" data-action="checklist"><i class="ico ico-check" data-icon="check"></i><span>Checklist</span></button>
         </div>
         <button class="btn btn-secondary" id="action-cancel">Cancelar</button>
       </div>
