@@ -3851,3 +3851,181 @@ body.dark-theme #admin-print-requests:hover:not(:disabled) {
     line-height: 1;
     letter-spacing: -1px;
 }
+/* ============================================================
+   LAYOUT MOBILE ESTILO DRIVVO (≤ 768px)
+   - Barra de veículos no topo
+   - Navegação (guias) fixa na parte inferior
+   ============================================================ */
+@media (max-width: 768px) {
+
+  /* 1. Ajuste geral do corpo para não cobrir o conteúdo com a barra inferior */
+  body {
+    padding-bottom: 70px; /* altura reservada para a barra de navegação */
+    background: #f5f7fa;   /* mantém o fundo claro atual */
+  }
+
+  /* 2. Barra de veículos no topo (faixa horizontal) */
+  #mobile-vehicle-bar {
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+    display: flex;
+    gap: 10px;
+    padding: 12px 16px;
+    background: #ffffff;
+    border-bottom: 1px solid #e2e8f0;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none; /* esconde a barra de rolagem no Firefox */
+  }
+  #mobile-vehicle-bar::-webkit-scrollbar {
+    display: none; /* esconde no Chrome/Safari */
+  }
+  #mobile-vehicle-bar .vehicle-card {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    background: #f1f5f9;
+    border-radius: 30px;
+    border: 1px solid transparent;
+    font-size: 14px;
+    font-weight: 600;
+    color: #0f172a;
+    white-space: nowrap;
+    transition: all 0.2s;
+  }
+  #mobile-vehicle-bar .vehicle-card.active {
+    background: #0f172a;
+    color: #ffffff;
+    border-color: #0f172a;
+  }
+  #mobile-vehicle-bar .vehicle-card .vehicle-plate {
+    font-size: 12px;
+    font-weight: 400;
+    color: #64748b;
+  }
+  #mobile-vehicle-bar .vehicle-card.active .vehicle-plate {
+    color: #cbd5e1;
+  }
+
+  /* 3. Navegação principal fixa na parte inferior */
+  .top-menu {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 1100;
+    background: #ffffff;
+    border-top: 1px solid #e2e8f0;
+    box-shadow: 0 -2px 10px rgba(0,0,0,0.05);
+    padding: 8px 0;
+    height: auto;
+    display: block; /* sobrescreve o flex do desktop */
+  }
+
+  /* Esconde a barra de navegação superior original (desktop) */
+  .top-menu-nav {
+    display: none;
+  }
+
+  /* Oculta a marca e botões do topo que não são necessários na versão mobile */
+  .top-menu-left,
+  .top-menu-icons {
+    display: none;
+  }
+
+  /* Estiliza a lista de navegação que será movida para o rodapé */
+  /* Supondo que o JS renderize os itens dentro de #top-menu-list */
+  #top-menu-list {
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    width: 100%;
+  }
+  #top-menu-list li {
+    flex: 1;
+    text-align: center;
+  }
+  #top-menu-list a {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 0;
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: color 0.15s;
+  }
+  #top-menu-list a svg {
+    width: 22px;
+    height: 22px;
+    stroke-width: 2;
+  }
+  #top-menu-list a.active,
+  #top-menu-list a:hover {
+    color: #0f172a; /* cor de destaque atual do SSOT */
+  }
+
+  /* 4. Ajustes no conteúdo principal para telas pequenas */
+  .main-content {
+    padding: 16px 12px 20px;
+  }
+  .header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .header-right {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .user-details h4 {
+    font-size: 14px;
+  }
+  .user-details p {
+    font-size: 11px;
+  }
+
+  /* 5. Formulários e tabelas mais confortáveis no toque */
+  .form-row {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .form-col {
+    width: 100%;
+  }
+  .table-responsive {
+    font-size: 13px;
+  }
+  .btn-sm {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  /* 6. Ajuste nos modais para ocuparem melhor a tela */
+  .modal {
+    max-width: 95% !important;
+    margin: 10px auto;
+  }
+  .modal-large,
+  .modal-fullscreen {
+    max-width: 100% !important;
+    width: 100% !important;
+    height: 100vh;
+    margin: 0;
+    border-radius: 0;
+  }
+
+  /* 7. Remove o botão de menu hambúrguer (já que a navegação fica visível embaixo) */
+  .mobile-menu-btn {
+    display: none !important;
+  }
+}
