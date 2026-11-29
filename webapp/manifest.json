@@ -1,16 +1,13 @@
 {
   "name": "SSOT Operações",
-  "short_name": "SSOT App",
-  "start_url": "/webapp/index.html",
+  "short_name": "SSOT",
+  "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#0f172a",
-  "theme_color": "#0f172a",
+  "background_color": "#2c3e50",
+  "theme_color": "#2c3e50",
   "orientation": "portrait",
   "icons": [
-    {
-      "src": "favicon.ico",
-      "sizes": "48x48 72x72 96x96 144x144 192x192 512x512",
-      "type": "image/x-icon"
-    }
+    { "src": "favicon.ico", "sizes": "any", "type": "image/x-icon" }
   ]
 }
