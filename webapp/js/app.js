@@ -1,5 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getDatabase, ref, get, push, onValue } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+import { getDatabase, ref, get, push, onValue, update } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 import { getAuth, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, signOut, updatePassword } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { initializeAppCheck, ReCaptchaV3Provider } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app-check.js";
 import { firebaseConfig, RECAPTCHA_SITE_KEY } from './firebase-config.js';
@@ -7,11 +7,8 @@ import { firebaseConfig, RECAPTCHA_SITE_KEY } from './firebase-config.js';
 const app = initializeApp(firebaseConfig);
 try {
     self.FIREBASE_APPCHECK_DEBUG_TOKEN = true; 
-    initializeAppCheck(app, {
-        provider: new ReCaptchaV3Provider(RECAPTCHA_SITE_KEY),
-        isTokenAutoRefreshEnabled: true
-    });
-} catch (e) { console.error("App Check:", e); }
+    initializeAppCheck(app, { provider: new ReCaptchaV3Provider(RECAPTCHA_SITE_KEY), isTokenAutoRefreshEnabled: true });
+} catch (e) { console.error(e); }
 
 const db = getDatabase(app);
 const auth = getAuth(app);
@@ -19,50 +16,46 @@ const auth = getAuth(app);
 let currentUser = null;
 let currentVehicleId = 'all';
 let vehicles = [];
-const records = { abastecimentos: [], checklists: [], percursos: [], servicos: [] };
+let records = { abastecimentos: [], checklists: [], percursos: [], servicos: [] };
 
-// Elementos da UI
-const loginScreen = document.getElementById('login-screen');
-const appScreen = document.getElementById('app-screen');
-const loginForm = document.getElementById('login-form');
-const loginError = document.getElementById('login-error');
+const mapNos = {
+    abastecimentos: 'fleet/abastecimentos',
+    checklists: 'fleet/checklist',
+    servicos: 'fleet/servicos',
+    percursos: 'fleet/percursos'
+};
 
 // ============ AUTENTICAÇÃO ============
 onAuthStateChanged(auth, (user) => {
     if (user) {
         currentUser = user;
-        loginScreen.classList.add('hidden');
-        appScreen.classList.remove('hidden');
-        document.getElementById('config-user-info').innerHTML = `<strong>${user.displayName || 'Usuário'}</strong><p>${user.email}</p>`;
+        document.getElementById('login-screen').classList.add('hidden');
+        document.getElementById('app-screen').classList.remove('hidden');
+        document.getElementById('config-user-info').innerHTML = `<strong>${user.displayName || 'Usuário'}</strong><br><span style="color:#64748b">${user.email}</span>`;
         iniciarApp();
     } else {
-        loginScreen.classList.remove('hidden');
-        appScreen.classList.add('hidden');
+        document.getElementById('login-screen').classList.remove('hidden');
+        document.getElementById('app-screen').classList.add('hidden');
     }
 });
 
-loginForm?.addEventListener('submit', (e) => {
+document.getElementById('login-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const email = document.getElementById('login-email').value;
     const pass = document.getElementById('login-password').value;
     const btn = document.getElementById('login-btn');
-    btn.textContent = 'Entrando...'; btn.disabled = true; loginError.classList.add('hidden');
+    btn.textContent = 'Entrando...'; btn.disabled = true;
+    document.getElementById('login-error').classList.add('hidden');
 
     signInWithEmailAndPassword(auth, email, pass)
         .catch(() => {
-            loginError.textContent = 'E-mail ou senha incorretos.';
-            loginError.classList.remove('hidden');
+            document.getElementById('login-error').textContent = 'E-mail ou senha incorretos.';
+            document.getElementById('login-error').classList.remove('hidden');
         })
         .finally(() => { btn.textContent = 'Entrar'; btn.disabled = false; });
 });
 
-document.getElementById('google-login-btn')?.addEventListener('click', () => {
-    signInWithPopup(auth, new GoogleAuthProvider()).catch(() => {
-        loginError.textContent = 'Erro ao logar com Google.';
-        loginError.classList.remove('hidden');
-    });
-});
-
+document.getElementById('google-login-btn')?.addEventListener('click', () => signInWithPopup(auth, new GoogleAuthProvider()).catch(() => alert('Erro no Google Login')));
 document.getElementById('logout-btn')?.addEventListener('click', () => signOut(auth));
 document.getElementById('config-logout')?.addEventListener('click', () => signOut(auth));
 
@@ -70,33 +63,18 @@ document.getElementById('config-logout')?.addEventListener('click', () => signOu
 function iniciarApp() {
     setupNavegacao();
     setupActionSheet();
-    setupAddModal();
+    setupModal();
     setupConfiguracoes();
-    
-    onValue(ref(db, '.info/connected'), (snap) => {
-        const el = document.getElementById('connection-status');
-        if (el) {
-            el.textContent = snap.val() ? 'Online' : 'Offline';
-            el.className = 'status-badge ' + (snap.val() ? 'online' : 'offline');
-        }
-    });
-
     carregarVeiculos();
     carregarRegistros();
 }
 
-// ============ FUNÇÃO AUXILIAR: Encontrar coluna na planilha ============
-function findColIndex(headers, possibilities) {
+// ============ AUXILIAR: Achar Coluna ============
+function getColIndex(headers, keys) {
     if (!headers) return -1;
-    const norm = headers.map(h => String(h).toLowerCase().trim());
-    for (let p of possibilities) {
-        let idx = norm.findIndex(h => h === p);
-        if (idx !== -1) return idx;
-    }
-    for (let p of possibilities) {
-        let idx = norm.findIndex(h => h.includes(p));
-        if (idx !== -1) return idx;
-    }
+    const h = headers.map(x => String(x).toLowerCase().trim());
+    for (let k of keys) { let i = h.findIndex(x => x === k); if (i !== -1) return i; }
+    for (let k of keys) { let i = h.findIndex(x => x.includes(k)); if (i !== -1) return i; }
     return -1;
 }
 
@@ -104,81 +82,69 @@ function findColIndex(headers, possibilities) {
 function carregarVeiculos() {
     onValue(ref(db, 'fleet/veiculos'), (snap) => {
         const data = snap.val();
-        if (!data) return processarVeiculos([]);
+        if (!data) return;
 
-        // Se for uma PLANILHA (tem headers e rows)
         if (data.headers && data.rows) {
             const h = data.headers;
-            const idxPlaca = findColIndex(h, ['placa', 'veiculo', 'identificacao']);
-            const idxModelo = findColIndex(h, ['modelo', 'marca', 'veiculo']);
-            const idxKm = findColIndex(h, ['km', 'odometro', 'quilometragem']);
+            const iPlaca = getColIndex(h, ['placa']);
+            const iModelo = getColIndex(h, ['modelo', 'apelido', 'marca', 'veiculo']);
             
-            const lista = data.rows.map((row, i) => ({
-                id: row[idxPlaca] || `v${i}`, // Usa a placa como ID
-                placa: row[idxPlaca] || 'S/ Placa',
-                modelo: row[idxModelo] || '',
-                km: idxKm !== -1 ? row[idxKm] : '—'
-            }));
-            processarVeiculos(lista);
+            vehicles = data.rows.map((row, i) => {
+                // Se achar a placa, usa ela. Se não, usa o modelo.
+                const placa = iPlaca !== -1 ? row[iPlaca] : `ID-${i}`;
+                const modelo = iModelo !== -1 ? row[iModelo] : 'Sem nome';
+                return { id: String(placa), placa: placa, nome: modelo };
+            });
         } else {
-            // Se for um OBJETO normal
-            const lista = Object.entries(data).map(([id, v]) => ({
-                id,
-                placa: v.placa || v.plate || id,
-                modelo: v.modelo || v.model || '',
-                km: v.km || v.odometro || '—'
+            vehicles = Object.entries(data).map(([id, v]) => ({
+                id: v.placa || id, placa: v.placa || id, nome: v.modelo || v.apelido || 'Sem nome'
             }));
-            processarVeiculos(lista);
         }
+        vehicles.sort((a, b) => a.nome.localeCompare(b.nome));
+        renderVehicleBar();
     });
 }
 
-function processarVeiculos(lista) {
-    vehicles = lista;
-    vehicles.sort((a, b) => String(a.placa).localeCompare(String(b.placa)));
-    renderVehicleBar();
-    renderLeituras();
+function renderVehicleBar() {
+    const bar = document.getElementById('vehicle-bar');
+    bar.innerHTML = `<button class="vehicle-card ${currentVehicleId === 'all' ? 'active' : ''}" onclick="window.selectVehicle('all')">
+        <span class="v-name">Todos</span><span class="v-plate">Frota</span>
+    </button>`;
+    
+    vehicles.forEach(v => {
+        bar.innerHTML += `<button class="vehicle-card ${currentVehicleId === v.id ? 'active' : ''}" onclick="window.selectVehicle('${v.id}')">
+            <span class="v-name">${v.nome}</span><span class="v-plate">${v.placa}</span>
+        </button>`;
+    });
 }
+
+window.selectVehicle = (id) => {
+    currentVehicleId = id;
+    renderVehicleBar();
+    renderAllLists();
+};
 
 // ============ REGISTROS ============
 function carregarRegistros() {
-    const mapNos = {
-        abastecimentos: 'fleet/abastecimentos',
-        checklists: 'fleet/checklist',
-        servicos: 'fleet/servicos',
-        percursos: 'fleet/percursos'
-    };
-
-    Object.entries(mapNos).forEach(([tipo, no]) => {
-        onValue(ref(db, no), (snap) => {
-            const data = snap.val() || {};
+    Object.entries(mapNos).forEach(([tipo, node]) => {
+        onValue(ref(db, node), (snap) => {
+            const data = snap.val();
             records[tipo] = [];
-
-            if (data.headers && data.rows) {
-                // É PLANILHA
+            
+            if (data && data.headers && data.rows) {
                 const h = data.headers;
-                const idxVeiculo = findColIndex(h, ['veiculo', 'placa', 'idveiculo']);
-                const idxData = findColIndex(h, ['data', 'date', 'dia']);
-                const idxHora = findColIndex(h, ['hora', 'time']);
+                const iVeiculo = getColIndex(h, ['veiculo', 'placa', 'id']);
+                const iData = getColIndex(h, ['data', 'date', 'dia']);
+                const iHora = getColIndex(h, ['hora', 'time']);
                 
-                records[tipo] = data.rows.map((row, i) => ({
-                    id: i.toString(),
+                records[tipo] = data.rows.map((row, index) => ({
+                    _id: index, // Posição na array
                     _type: tipo,
-                    vehicleId: idxVeiculo !== -1 ? String(row[idxVeiculo]) : '',
-                    date: idxData !== -1 ? row[idxData] : '',
-                    time: idxHora !== -1 ? row[idxHora] : '',
-                    rawRow: row,
+                    vehicleId: iVeiculo !== -1 ? String(row[iVeiculo]) : '',
+                    date: iData !== -1 ? row[iData] : '',
+                    time: iHora !== -1 ? row[iHora] : '',
+                    rowData: row,
                     headers: h
-                }));
-            } else {
-                // É OBJETO
-                records[tipo] = Object.entries(data).map(([id, r]) => ({
-                    id,
-                    _type: tipo,
-                    vehicleId: String(r.vehicleId || r.placa || r.veiculo || ''),
-                    date: r.date || r.data || '',
-                    time: r.time || r.hora || '',
-                    rawObj: r
                 }));
             }
             renderAllLists();
@@ -186,223 +152,236 @@ function carregarRegistros() {
     });
 }
 
-// ============ RENDERIZAÇÃO ============
-function renderVehicleBar() {
-    const bar = document.getElementById('vehicle-bar');
-    if (!bar) return;
-    bar.innerHTML = '';
-    bar.innerHTML += `<button class="vehicle-card ${currentVehicleId === 'all' ? 'active' : ''}" onclick="selecionarVeiculo('all')">Todos</button>`;
-    
-    vehicles.forEach(v => {
-        bar.innerHTML += `<button class="vehicle-card ${String(currentVehicleId) === String(v.placa) ? 'active' : ''}" onclick="selecionarVeiculo('${v.placa}')">
-            <span class="plate">${v.placa}</span>
-        </button>`;
-    });
-}
-
-window.selecionarVeiculo = (id) => {
-    currentVehicleId = String(id);
-    renderVehicleBar();
-    renderAllLists();
-};
-
-function getFilteredRecords(tipo) {
-    let list = tipo ? [...records[tipo]] : Object.values(records).flat();
-    if (currentVehicleId !== 'all') {
-        list = list.filter(r => String(r.vehicleId) === String(currentVehicleId));
-    }
-    list.sort((a, b) => {
-        const strA = (a.date || '') + (a.time ? 'T'+a.time : '');
-        const strB = (b.date || '') + (b.time ? 'T'+b.time : '');
-        return new Date(strB).getTime() - new Date(strA).getTime();
-    });
-    return list;
-}
-
+// ============ RENDERIZAÇÃO DAS LISTAS ============
 function renderAllLists() {
-    document.getElementById('global-loading')?.classList.add('hidden');
+    document.getElementById('global-loading').classList.add('hidden');
     renderList('historico', null);
     renderList('checklist', 'checklists');
     renderList('abastecimentos', 'abastecimentos');
 }
 
-function renderList(tabId, tipo) {
-    const container = document.getElementById('list-' + tabId);
+function renderList(containerId, tipoFiltro) {
+    const container = document.getElementById('list-' + containerId);
     if (!container) return;
+
+    let list = tipoFiltro ? [...records[tipoFiltro]] : Object.values(records).flat();
     
-    const list = getFilteredRecords(tipo);
-    if (!list.length) {
+    // Filtro do Veículo
+    if (currentVehicleId !== 'all') {
+        const vAtual = vehicles.find(v => v.id === currentVehicleId);
+        list = list.filter(r => r.vehicleId === currentVehicleId || (vAtual && r.vehicleId === vAtual.placa));
+    }
+    
+    // Ordenação (Data decrescente)
+    list.sort((a, b) => {
+        const dA = new Date(a.date + 'T' + (a.time || '00:00')).getTime() || 0;
+        const dB = new Date(b.date + 'T' + (b.time || '00:00')).getTime() || 0;
+        return dB - dA;
+    });
+
+    if (list.length === 0) {
         container.innerHTML = '<p class="empty-msg">Nenhum registro encontrado.</p>';
         return;
     }
-    container.innerHTML = list.map(r => renderRecordCard(r)).join('');
-}
 
-function renderLeituras() {
-    const container = document.getElementById('list-leituras');
-    if (!container) return;
-    if (!vehicles.length) {
-        container.innerHTML = '<p class="empty-msg">Nenhum veículo cadastrado.</p>';
-        return;
-    }
-    container.innerHTML = vehicles.map(v => `
-        <div class="list-item">
-            <div class="item-header">
-                <span class="item-type" style="color:var(--accent);">Veículo</span>
-            </div>
-            <span class="item-title">${v.placa}</span>
-            <span class="item-detail">${v.modelo ? 'Modelo: ' + v.modelo : ''}</span>
-            <span class="item-detail"><strong>KM:</strong> ${v.km}</span>
-        </div>
-    `).join('');
-}
-
-function renderRecordCard(r) {
     const labels = { abastecimentos: '⛽ Abastecimento', checklists: '✅ Checklist', percursos: '📍 Percurso', servicos: '🔧 Serviço' };
     const colors = { abastecimentos: '#f59e0b', checklists: '#22c55e', percursos: '#3b82f6', servicos: '#ef4444' };
-    
-    let detail1 = '', detail2 = '';
 
-    if (r.rawRow) {
-        // Pega os dados da planilha dinamicamente buscando pelas colunas
-        const h = r.headers;
+    container.innerHTML = list.map(r => {
+        const v = vehicles.find(x => x.id === r.vehicleId || x.placa === r.vehicleId);
+        const vName = v ? v.nome : r.vehicleId;
+        
+        // Resumo Rápido baseado no tipo
+        let resumo = '';
         if (r._type === 'percursos') {
-            const o = r.rawRow[findColIndex(h, ['origem', 'origin'])];
-            const d = r.rawRow[findColIndex(h, ['destino', 'destination'])];
-            detail1 = `${o || '?'} → ${d || '?'}`;
+            const o = r.rowData[getColIndex(r.headers, ['origem'])] || '?';
+            const d = r.rowData[getColIndex(r.headers, ['destino'])] || '?';
+            resumo = `${o} → ${d}`;
         } else if (r._type === 'abastecimentos') {
-            const l = r.rawRow[findColIndex(h, ['litros', 'quantidade'])];
-            const v = r.rawRow[findColIndex(h, ['valor', 'total', 'custo'])];
-            detail1 = `${l || '0'} L • R$ ${v || '0,00'}`;
-        } else if (r._type === 'checklist') {
-            const s = r.rawRow[findColIndex(h, ['status'])];
-            detail1 = `Status: ${s || 'N/A'}`;
-        } else if (r._type === 'servicos') {
-            const d = r.rawRow[findColIndex(h, ['descricao', 'servico'])];
-            const v = r.rawRow[findColIndex(h, ['valor', 'custo'])];
-            detail1 = `${d || 'Serviço'} • R$ ${v || '0,00'}`;
+            const l = r.rowData[getColIndex(r.headers, ['litros'])] || '0';
+            const val = r.rowData[getColIndex(r.headers, ['valor'])] || '0';
+            resumo = `${l} Litros • R$ ${val}`;
+        } else if (r._type === 'checklists') {
+            resumo = `Status: ${r.rowData[getColIndex(r.headers, ['status'])] || 'OK'}`;
+        } else {
+            resumo = r.rowData[getColIndex(r.headers, ['descricao', 'servico'])] || 'Visualizar';
         }
-    } else {
-        // Objeto normal
-        const o = r.rawObj;
-        if (r._type === 'percursos') detail1 = `${o.origem || '?'} → ${o.destino || '?'}`;
-        else if (r._type === 'abastecimentos') detail1 = `${o.litros || 0} L • R$ ${o.valor || '0,00'}`;
-        else if (r._type === 'checklists') detail1 = `Status: ${o.status || 'N/A'}`;
-        else if (r._type === 'servicos') detail1 = `${o.descricao || 'Serviço'} • R$ ${o.valor || '0,00'}`;
-    }
 
-    const dateStr = r.date ? (r.date + (r.time ? ' às ' + r.time : '')) : '—';
+        const dataFormatada = r.date ? (r.date + (r.time ? ' às ' + r.time : '')) : 'Sem data';
 
-    return `
-        <div class="list-item">
-            <div class="item-header">
-                <span class="item-type" style="color:${colors[r._type]};">${labels[r._type]}</span>
-                <span class="item-date">${dateStr}</span>
+        return `
+            <div class="list-item" onclick="window.abrirDetalhes('${r._type}', ${r._id})">
+                <div class="item-header">
+                    <span class="item-type" style="color:${colors[r._type]}">${labels[r._type]}</span>
+                    <span class="item-date">${dataFormatada}</span>
+                </div>
+                <span class="item-title">${vName}</span>
+                <span class="item-detail">${resumo}</span>
             </div>
-            <span class="item-title">${r.vehicleId}</span>
-            <span class="item-detail">${detail1}</span>
-        </div>
-    `;
+        `;
+    }).join('');
 }
 
-// ============ NAVEGAÇÃO E CONFIGURAÇÕES ============
+// ============ MODAL DE ADICIONAR / EDITAR ============
+let currentAction = '';
+let editingIndex = -1;
+
+function setupActionSheet() {
+    const sheet = document.getElementById('action-sheet');
+    document.getElementById('fab-add').onclick = () => {
+        if (currentVehicleId === 'all') return alert('Por favor, selecione um veículo específico na barra superior para adicionar um registro.');
+        sheet.classList.remove('hidden');
+    };
+    sheet.querySelector('.action-sheet-overlay').onclick = () => sheet.classList.add('hidden');
+    document.getElementById('action-cancel').onclick = () => sheet.classList.add('hidden');
+
+    document.querySelectorAll('.action-item').forEach(btn => {
+        btn.onclick = () => {
+            sheet.classList.add('hidden');
+            abrirFormularioAdd(btn.dataset.action);
+        };
+    });
+}
+
+function setupModal() {
+    const modal = document.getElementById('dynamic-modal');
+    document.getElementById('modal-close').onclick = () => modal.classList.add('hidden');
+    document.getElementById('modal-cancel').onclick = () => modal.classList.add('hidden');
+    
+    document.getElementById('dynamic-form').onsubmit = (e) => {
+        e.preventDefault();
+        salvarFormulario();
+    };
+}
+
+// FORMULÁRIO DE ADIÇÃO
+function abrirFormularioAdd(action) {
+    currentAction = action;
+    editingIndex = -1;
+    
+    document.getElementById('modal-title').textContent = `Adicionar ${action.charAt(0).toUpperCase() + action.slice(1)}`;
+    const fields = document.getElementById('modal-fields');
+    fields.innerHTML = '';
+
+    const defaults = {
+        percursos: ['Data', 'Veículo', 'Origem', 'Destino', 'KM'],
+        abastecimentos: ['Data', 'Veículo', 'Litros', 'Valor'],
+        servicos: ['Data', 'Veículo', 'Descrição', 'Valor'],
+        checklist: ['Data', 'Veículo', 'Status', 'Observação']
+    };
+    
+    const headers = defaults[action === 'abastecimento' ? 'abastecimentos' : action === 'servico' ? 'servicos' : action === 'checklist' ? 'checklist' : 'percursos'];
+    
+    fields.innerHTML = headers.map(h => `
+        <div class="form-group">
+            <label>${h}</label>
+            <input type="text" class="form-control dynamic-input" data-label="${h}" value="${h === 'Veículo' ? currentVehicleId : ''}" ${h==='Data' ? `value="${new Date().toISOString().split('T')[0]}"` : ''} required>
+        </div>
+    `).join('');
+    
+    document.getElementById('dynamic-modal').classList.remove('hidden');
+}
+
+// FORMULÁRIO DE EDIÇÃO
+window.abrirDetalhes = (tipo, index) => {
+    currentAction = tipo;
+    editingIndex = index;
+    
+    const record = records[tipo].find(r => r._id === index);
+    if (!record) return;
+
+    document.getElementById('modal-title').textContent = `Editar Registro`;
+    const fields = document.getElementById('modal-fields');
+    fields.innerHTML = '';
+
+    fields.innerHTML = record.headers.map((h, i) => {
+        const val = record.rowData[i] !== undefined ? record.rowData[i] : '';
+        return `
+            <div class="form-group">
+                <label>${h}</label>
+                <input type="text" class="form-control dynamic-input" data-index="${i}" value="${val}" required>
+            </div>
+        `;
+    }).join('');
+    
+    document.getElementById('dynamic-modal').classList.remove('hidden');
+};
+
+// SALVAR (Add ou Edit)
+function salvarFormulario() {
+    const btn = document.getElementById('modal-save-btn');
+    btn.textContent = 'Salvando...'; btn.disabled = true;
+
+    const node = mapNos[currentAction];
+    const inputs = document.querySelectorAll('.dynamic-input');
+
+    if (editingIndex === -1) {
+        // ADICIONAR NOVO
+        const record = records[currentAction][0] || { headers: [], rowData: [] }; // Pega um modelo
+        let headersOriginais = record.headers;
+        let novaLinha = [];
+
+        if (headersOriginais.length > 0) {
+            // Se já existem headers no banco, usamos a ordem deles
+            novaLinha = headersOriginais.map(h => {
+                const inputMatch = Array.from(inputs).find(inp => inp.dataset.label.toLowerCase().includes(h.toLowerCase()) || h.toLowerCase().includes(inp.dataset.label.toLowerCase()));
+                return inputMatch ? inputMatch.value : '';
+            });
+            // Adiciona na array de rows
+            const rowsAtuais = records[currentAction].map(r => r.rowData);
+            rowsAtuais.push(novaLinha);
+            update(ref(db, node), { rows: rowsAtuais });
+        } else {
+            // Se não existe, cria pela primeira vez
+            const headersNovos = Array.from(inputs).map(inp => inp.dataset.label);
+            novaLinha = Array.from(inputs).map(inp => inp.value);
+            update(ref(db, node), { headers: headersNovos, rows: [novaLinha] });
+        }
+
+    } else {
+        // EDITAR EXISTENTE
+        const record = records[currentAction].find(r => r._id === editingIndex);
+        const rowAtualizada = [...record.rowData];
+        
+        inputs.forEach(inp => {
+            const colIndex = parseInt(inp.dataset.index);
+            if (!isNaN(colIndex)) rowAtualizada[colIndex] = inp.value;
+        });
+
+        const todasAsRows = records[currentAction].map(r => r.rowData);
+        todasAsRows[editingIndex] = rowAtualizada;
+        
+        update(ref(db, node), { rows: todasAsRows });
+    }
+
+    setTimeout(() => {
+        document.getElementById('dynamic-modal').classList.add('hidden');
+        btn.textContent = 'Salvar'; btn.disabled = false;
+        alert('Salvo com sucesso!');
+    }, 500);
+}
+
+// ============ NAVEGAÇÃO E CONFIG ============
 function setupNavegacao() {
     document.querySelectorAll('.nav-item[data-tab]').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const tab = btn.dataset.tab;
+        btn.onclick = () => {
             document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
             document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-            document.getElementById('tab-' + tab)?.classList.add('active');
-        });
-    });
-}
-
-function setupActionSheet() {
-    const fab = document.getElementById('fab-historico');
-    const sheet = document.getElementById('action-sheet');
-    fab.addEventListener('click', () => sheet.classList.remove('hidden'));
-    sheet.querySelector('.action-sheet-overlay').addEventListener('click', () => sheet.classList.add('hidden'));
-    document.getElementById('action-cancel').addEventListener('click', () => sheet.classList.add('hidden'));
-    sheet.querySelectorAll('.action-item').forEach(item => {
-        item.addEventListener('click', () => {
-            sheet.classList.add('hidden');
-            abrirFormulario(item.dataset.action);
-        });
-    });
-}
-
-let currentActionType = '';
-function abrirFormulario(action) {
-    if (currentVehicleId === 'all') return alert('Selecione um veículo primeiro!');
-    currentActionType = action;
-    const modal = document.getElementById('add-modal');
-    const fields = document.getElementById('add-form-fields');
-    document.getElementById('add-modal-title').textContent = { percurso: 'Novo Percurso', abastecimento: 'Novo Abastecimento', checklist: 'Novo Checklist', servico: 'Novo Serviço' }[action];
-    
-    let html = '';
-    if (action === 'percurso') html = `<div class="form-group"><label>Origem</label><input type="text" id="f-origem" class="form-control" required></div><div class="form-group"><label>Destino</label><input type="text" id="f-destino" class="form-control" required></div><div class="form-group"><label>KM</label><input type="number" id="f-km" class="form-control"></div>`;
-    else if (action === 'abastecimento') html = `<div class="form-group"><label>Litros</label><input type="number" id="f-litros" class="form-control" required></div><div class="form-group"><label>Valor (R$)</label><input type="number" id="f-valor" class="form-control" required></div>`;
-    else if (action === 'servico') html = `<div class="form-group"><label>Descrição</label><input type="text" id="f-desc" class="form-control" required></div><div class="form-group"><label>Valor (R$)</label><input type="number" id="f-valor" class="form-control"></div>`;
-    else if (action === 'checklist') html = `<div class="form-group"><label>Status</label><select id="f-status" class="form-control"><option value="Aprovado">Aprovado</option><option value="Com Pendências">Com Pendências</option></select></div>`;
-    
-    fields.innerHTML = html;
-    modal.classList.remove('hidden');
-}
-
-function setupAddModal() {
-    const modal = document.getElementById('add-modal');
-    const close = () => modal.classList.add('hidden');
-    document.getElementById('add-modal-close').addEventListener('click', close);
-    document.getElementById('add-modal-cancel').addEventListener('click', close);
-
-    document.getElementById('add-form').addEventListener('submit', (e) => {
-        e.preventDefault();
-        const btn = document.getElementById('add-submit-btn');
-        btn.textContent = 'Salvando...'; btn.disabled = true;
-
-        const date = new Date().toISOString().split('T')[0];
-        const time = new Date().toTimeString().split(' ')[0].substring(0, 5);
-        
-        let payload = { veiculo: currentVehicleId, data: date, hora: time };
-        let targetNode = '';
-
-        if (currentActionType === 'percurso') {
-            targetNode = 'fleet/percursos';
-            payload.origem = document.getElementById('f-origem').value;
-            payload.destino = document.getElementById('f-destino').value;
-            payload.km = document.getElementById('f-km').value;
-        } else if (currentActionType === 'abastecimento') {
-            targetNode = 'fleet/abastecimentos';
-            payload.litros = document.getElementById('f-litros').value;
-            payload.valor = document.getElementById('f-valor').value;
-        } else if (currentActionType === 'servico') {
-            targetNode = 'fleet/servicos';
-            payload.descricao = document.getElementById('f-desc').value;
-            payload.valor = document.getElementById('f-valor').value;
-        } else if (currentActionType === 'checklist') {
-            targetNode = 'fleet/checklist';
-            payload.status = document.getElementById('f-status').value;
-        }
-
-        push(ref(db, targetNode), payload).then(() => {
-            close();
-            document.getElementById('add-form').reset();
-            alert('Salvo com sucesso!');
-        }).catch(err => alert('Erro: ' + err.message))
-          .finally(() => { btn.textContent = 'Salvar'; btn.disabled = false; });
+            document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+        };
     });
 }
 
 function setupConfiguracoes() {
     const btn = document.getElementById('btn-change-password');
     const msg = document.getElementById('password-msg');
-    const input = document.getElementById('new-password');
     btn?.addEventListener('click', () => {
-        if (input.value.length < 6) return msg.textContent = 'Mínimo 6 caracteres.';
+        const pass = document.getElementById('new-password').value;
+        if (pass.length < 6) return msg.textContent = 'Mínimo 6 caracteres.';
         btn.textContent = 'Atualizando...'; btn.disabled = true;
-        updatePassword(currentUser, input.value)
-            .then(() => { msg.textContent = 'Senha atualizada!'; msg.style.color = '#22c55e'; input.value = ''; })
+        updatePassword(currentUser, pass)
+            .then(() => { msg.textContent = 'Senha atualizada!'; msg.style.color = '#22c55e'; document.getElementById('new-password').value=''; })
             .catch(err => { msg.textContent = 'Erro: ' + err.message; msg.style.color = '#ef4444'; })
             .finally(() => { btn.textContent = 'Atualizar Senha'; btn.disabled = false; });
     });
