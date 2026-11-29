@@ -8,6 +8,7 @@
   --text: #0f172a;
   --text-muted: #64748b;
   --border: #e2e8f0;
+  --success: #22c55e;
   --nav-height: 70px;
   --header-height: 56px;
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -24,29 +25,34 @@ body { padding-bottom: calc(var(--nav-height) + var(--safe-bottom)); overflow-x:
 .login-box h1 { font-size: 1.8rem; font-weight: 800; margin-bottom: 4px; }
 .login-sub { color: var(--text-muted); font-size: .9rem; margin-bottom: 24px; }
 #login-form { display: flex; flex-direction: column; gap: 12px; }
-#login-form input { padding: 14px; border: 1.5px solid var(--border); border-radius: 10px; font-size: 1rem; outline: none; }
-#login-form input:focus { border-color: var(--accent); }
-.btn-primary { padding: 14px; background: var(--primary); color: #fff; border: none; border-radius: 10px; font-size: 1rem; font-weight: 700; cursor: pointer; }
+#login-form input, .form-control { padding: 14px; border: 1.5px solid var(--border); border-radius: 10px; font-size: 1rem; outline: none; width: 100%; }
+#login-form input:focus, .form-control:focus { border-color: var(--accent); }
+.btn-primary { padding: 14px; background: var(--primary); color: #fff; border: none; border-radius: 10px; font-size: 1rem; font-weight: 700; cursor: pointer; transition: background .2s; }
 .btn-primary:active { background: #1e293b; }
+.btn-primary:disabled { opacity: 0.7; cursor: not-allowed; }
 .btn-secondary { padding: 14px; background: #f1f5f9; color: var(--text); border: none; border-radius: 10px; font-size: 1rem; font-weight: 700; cursor: pointer; }
 
 .login-divider { display: flex; align-items: center; text-align: center; margin: 20px 0; color: var(--text-muted); font-size: .85rem; }
 .login-divider::before, .login-divider::after { content: ''; flex: 1; border-bottom: 1px solid var(--border); }
 .login-divider span { padding: 0 10px; }
 
-.btn-google { width: 100%; padding: 12px; background: #fff; color: #3c4043; border: 1.5px solid var(--border); border-radius: 10px; font-size: .95rem; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 10px; transition: background .2s; }
+.btn-google { width: 100%; padding: 12px; background: #fff; color: #3c4043; border: 1.5px solid var(--border); border-radius: 10px; font-size: .95rem; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 10px; }
 .btn-google:active { background: #f1f5f9; }
 .error { color: #ef4444; font-size: .85rem; margin-top: 12px; font-weight: 600; }
 
 /* ========== HEADER ========== */
 .app-header { position: sticky; top: 0; z-index: 40; height: var(--header-height); display: flex; align-items: center; justify-content: space-between; padding: 0 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
 .header-left { display: flex; align-items: center; gap: 10px; }
+.header-right { display: flex; align-items: center; gap: 4px; }
 .header-logo { width: 28px; height: 28px; object-fit: contain; }
 .header-title { font-size: 1.1rem; font-weight: 800; }
-.icon-btn { background: none; border: none; color: var(--text-muted); padding: 6px; cursor: pointer; }
+.icon-btn { background: none; border: none; color: var(--text-muted); padding: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; border-radius: 50%; }
+.icon-btn:active { background: #f1f5f9; }
+.icon-btn.spinning svg { animation: spin 1s linear infinite; }
+@keyframes spin { 100% { transform: rotate(360deg); } }
 
 /* ========== VEÍCULOS ========== */
-.vehicle-bar { display: flex; gap: 8px; padding: 12px; overflow-x: auto; background: var(--surface); border-bottom: 1px solid var(--border); scrollbar-width: none; }
+.vehicle-bar { display: flex; gap: 8px; padding: 12px; overflow-x: auto; background: var(--surface); border-bottom: 1px solid var(--border); scrollbar-width: none; position: sticky; top: var(--header-height); z-index: 30; }
 .vehicle-bar::-webkit-scrollbar { display: none; }
 .vehicle-card { flex: 0 0 auto; padding: 8px 16px; border-radius: 20px; background: #f1f5f9; border: 1.5px solid transparent; font-size: .85rem; font-weight: 600; cursor: pointer; white-space: nowrap; transition: .2s; }
 .vehicle-card.active { background: var(--primary); color: #fff; border-color: var(--primary); }
@@ -67,6 +73,10 @@ body { padding-bottom: calc(var(--nav-height) + var(--safe-bottom)); overflow-x:
 .list-item .item-detail { font-size: .85rem; color: var(--text-muted); line-height: 1.4; }
 .empty-msg { text-align: center; color: var(--text-muted); padding: 40px 16px; font-size: .9rem; font-weight: 500; }
 
+/* Loading Global */
+.loading-container { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 0; color: var(--text-muted); }
+.spinner { width: 30px; height: 30px; border: 3px solid #e2e8f0; border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 12px; }
+
 /* ========== NAVEGAÇÃO INFERIOR ========== */
 .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; height: var(--nav-height); display: flex; align-items: center; justify-content: space-between; padding: 0 8px var(--safe-bottom); background: var(--surface); border-top: 1px solid var(--border); box-shadow: 0 -4px 16px rgba(0,0,0,.04); z-index: 100; }
 .nav-item { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: none; border: none; color: var(--text-muted); font-size: .65rem; font-weight: 700; flex: 1; height: 100%; transition: .2s; }
@@ -80,7 +90,19 @@ body { padding-bottom: calc(var(--nav-height) + var(--safe-bottom)); overflow-x:
 .nav-fab svg { width: 24px; height: 24px; }
 .nav-fab-label { font-size: .6rem; font-weight: 800; color: var(--text-muted); margin-top: auto; }
 
-/* ========== BOTTOM SHEET & MODAL ========== */
+/* ========== CONFIGURAÇÕES ========== */
+.settings-container { display: flex; flex-direction: column; gap: 16px; }
+.settings-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+.settings-card h3 { font-size: 1rem; font-weight: 800; margin-bottom: 12px; color: #1e293b; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+.profile-info p { font-size: .9rem; margin-bottom: 4px; color: var(--text-muted); }
+.profile-info strong { color: var(--text); font-size: 1rem; display: block; }
+.status-row { display: flex; justify-content: space-between; font-size: .9rem; margin-bottom: 8px; color: var(--text-muted); }
+.status-badge { font-weight: 700; padding: 2px 8px; border-radius: 10px; font-size: .75rem; }
+.status-badge.online { background: #dcfce7; color: #166534; }
+.status-badge.offline { background: #fee2e2; color: #991b1b; }
+.msg-text { font-size: .85rem; margin-top: 8px; font-weight: 600; }
+
+/* ========== MODAIS ========== */
 .action-sheet { position: fixed; inset: 0; z-index: 200; display: flex; align-items: flex-end; }
 .action-sheet.hidden { display: none; }
 .action-sheet-overlay { position: absolute; inset: 0; background: rgba(15,23,42,.6); backdrop-filter: blur(2px); opacity: 0; transition: opacity .3s; }
@@ -105,12 +127,3 @@ body { padding-bottom: calc(var(--nav-height) + var(--safe-bottom)); overflow-x:
 .modal-footer { padding: 16px 20px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 10px; }
 .form-group { display: flex; flex-direction: column; gap: 6px; }
 .form-group label { font-size: .85rem; font-weight: 600; color: var(--text-muted); }
-.form-control { padding: 12px; border: 1.5px solid var(--border); border-radius: 8px; font-size: 1rem; outline: none; }
-.form-control:focus { border-color: var(--accent); }
-
-/* Configurações */
-.config-box { display: flex; flex-direction: column; gap: 16px; align-items: center; padding-top: 24px; }
-.config-user-card { background: var(--surface); width: 100%; padding: 20px; border-radius: 12px; border: 1px solid var(--border); text-align: center; }
-.config-user-card h4 { font-size: 1.1rem; margin-bottom: 4px; }
-.config-user-card p { font-size: .85rem; color: var(--text-muted); }
-.config-version { color: var(--text-muted); font-size: .8rem; margin-top: 20px; }
