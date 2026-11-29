@@ -1,0 +1,16 @@
+{
+  "name": "SSOT Operações",
+  "short_name": "SSOT App",
+  "start_url": "/webapp/index.html",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "favicon.ico",
+      "sizes": "48x48 72x72 96x96 144x144 192x192 512x512",
+      "type": "image/x-icon"
+    }
+  ]
+}
