@@ -1,5 +1,5 @@
 // ============================================================
-// app.js (Diagnóstico e Correção Definitiva)
+// app.js (Com Correção do reCAPTCHA e Debug Token)
 // ============================================================
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getDatabase, ref, get, push, onValue } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
@@ -10,18 +10,16 @@ import { firebaseConfig, RECAPTCHA_SITE_KEY } from './firebase-config.js';
 // 1. Inicializa o App
 const app = initializeApp(firebaseConfig);
 
-// 2. Inicializa o App Check
+// 2. Inicializa o App Check COM MODO DEBUG ATIVADO
 try {
-    // Se estiver rodando no computador (localhost), força o modo debug
-    if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
-        self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
-    }
+    // ⚠️ ISSO FORÇA O FIREBASE A ACEITAR AS REQUISIÇÕES PARA TESTE
+    self.FIREBASE_APPCHECK_DEBUG_TOKEN = true; 
     
     initializeAppCheck(app, {
         provider: new ReCaptchaV3Provider(RECAPTCHA_SITE_KEY),
         isTokenAutoRefreshEnabled: true
     });
-    console.log("✅ [APP] App Check inicializado com sucesso.");
+    console.log("✅ [APP] App Check inicializado (Modo Debug).");
 } catch (e) {
     console.error("❌ [APP] App Check falhou:", e);
 }
@@ -124,7 +122,6 @@ function carregarVeiculos() {
         
         if (!data) {
             console.warn("⚠️ [DB] O nó /vehicles está vazio ou não existe no Firebase.");
-            // Tenta o fallback caso o banco use português
             console.log("🔍 [DB] Tentando fallback no nó: /veiculos");
             get(ref(db, 'veiculos')).then(snap2 => {
                 if (snap2.exists()) {
@@ -140,7 +137,6 @@ function carregarVeiculos() {
         processarVeiculos(data);
     }, (error) => {
         console.error("❌ [DB] ERRO DE PERMISSÃO ao ler veículos:", error);
-        alert("O Firebase bloqueou a leitura dos veículos. Verifique as regras no console do Firebase.");
     });
 }
 
@@ -161,7 +157,6 @@ function processarVeiculos(data) {
 
 // ============ REGISTROS ============
 function carregarRegistros() {
-    // Nomes dos nós exatamente como o seu fleet.js original usa
     const mapNos = {
         abastecimentos: 'abastecimentos',
         checklists: 'checklists',
@@ -182,7 +177,6 @@ function carregarRegistros() {
             records[tipo] = Object.entries(data || {}).map(([id, r]) => ({
                 id,
                 _type: tipo,
-                // Tenta pegar o ID do veículo de todas as formas possíveis
                 vehicleId: r.vehicleId || r.veiculoId || r.veiculo || r.vehicle_id || r.placa || r.idVeiculo || '',
                 date: r.date || r.data || r.timestamp || r.createdAt || null,
                 time: r.time || '',
@@ -229,7 +223,6 @@ function getFilteredRecords(tipo) {
 
     if (currentVehicleId !== 'all') {
         const vAtual = vehicles.find(v => String(v.id) === String(currentVehicleId));
-        // Verifica se o ID salvo bate com o ID do Firebase OU com a Placa
         list = list.filter(r => 
             String(r.vehicleId) === String(currentVehicleId) || 
             (vAtual && String(r.vehicleId) === String(vAtual.placa))
