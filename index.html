@@ -395,6 +395,195 @@
             margin: 0;
         }
     </style>
+
+    <!-- =====================================================
+         LAYOUT MOBILE ESTILO DRIVVO  (≤ 768px)
+         Barra de veículos no topo + Guias fixas embaixo.
+         Não afeta o desktop.
+         ===================================================== -->
+    <style>
+        #mobile-vehicle-bar { display: none; }
+
+        @media (max-width: 768px) {
+
+            /* 1) Corpo: espaço para a barra inferior */
+            body { padding-bottom: 72px; }
+            #app-container { padding-bottom: 0; }
+
+            /* 2) Barra de veículos (topo, sticky) */
+            #mobile-vehicle-bar {
+                display: flex;
+                gap: 8px;
+                padding: 10px 12px;
+                background: #fff;
+                border-bottom: 1px solid #e2e8f0;
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                scrollbar-width: none;
+                position: sticky;
+                top: 0;
+                z-index: 50;
+            }
+            #mobile-vehicle-bar::-webkit-scrollbar { display: none; }
+
+            #mobile-vehicle-bar .mvb-card {
+                flex: 0 0 auto;
+                display: flex;
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 2px;
+                padding: 8px 14px;
+                background: #f1f5f9;
+                border: 1.5px solid transparent;
+                border-radius: 10px;
+                font-family: inherit;
+                font-size: 13px;
+                color: #0f172a;
+                text-align: left;
+                cursor: pointer;
+                min-width: 110px;
+                transition: background .15s, transform .1s;
+            }
+            #mobile-vehicle-bar .mvb-card:active { transform: scale(.97); }
+            #mobile-vehicle-bar .mvb-card.active {
+                background: #0f172a;
+                color: #fff;
+                border-color: #0f172a;
+            }
+            #mobile-vehicle-bar .mvb-plate {
+                font-weight: 800;
+                font-size: 13px;
+                letter-spacing: .3px;
+            }
+            #mobile-vehicle-bar .mvb-model {
+                font-size: 11px;
+                color: #64748b;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                max-width: 140px;
+            }
+            #mobile-vehicle-bar .mvb-card.active .mvb-model { color: #cbd5e1; }
+            #mobile-vehicle-bar .mvb-empty {
+                padding: 8px 10px;
+                color: #94a3b8;
+                font-size: 12.5px;
+            }
+
+            /* 3) Top app bar compacta */
+            .top-menu {
+                padding: 8px 12px;
+                min-height: 52px;
+                gap: 8px;
+            }
+            .top-menu-left { flex: 1; }
+            .top-menu-brand { font-size: 16px; }
+            .top-menu-brand .logo-img { width: 26px; height: 26px; }
+            .top-icon { width: 36px; height: 36px; }
+            .mobile-menu-btn { display: none !important; }
+
+            /* 4) NAV principal agora FIXA no rodapé */
+            .top-menu-nav {
+                position: fixed !important;
+                top: auto !important;
+                bottom: 0 !important;
+                left: 0 !important;
+                right: 0 !important;
+                width: 100% !important;
+                margin: 0 !important;
+                background: #fff;
+                border-top: 1px solid #e2e8f0;
+                box-shadow: 0 -4px 14px rgba(15, 23, 42, .08);
+                z-index: 1100;
+                padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+                height: auto !important;
+                overflow: hidden;
+            }
+
+            #top-menu-list {
+                display: flex !important;
+                flex-direction: row !important;
+                align-items: stretch;
+                justify-content: space-around;
+                gap: 0;
+                margin: 0 !important;
+                padding: 0 !important;
+                list-style: none !important;
+                width: 100%;
+            }
+            #top-menu-list > li {
+                flex: 1 1 0;
+                min-width: 0;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+            #top-menu-list > li > a,
+            #top-menu-list > li > button,
+            #top-menu-list > li > .top-menu-link {
+                display: flex !important;
+                flex-direction: column !important;
+                align-items: center;
+                justify-content: center;
+                gap: 3px;
+                padding: 8px 2px !important;
+                width: 100%;
+                color: #64748b !important;
+                background: transparent !important;
+                border: none !important;
+                border-radius: 8px !important;
+                font-size: 10.5px !important;
+                font-weight: 600 !important;
+                line-height: 1.15;
+                text-decoration: none;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                transition: color .15s, background .15s;
+            }
+            #top-menu-list > li > a svg,
+            #top-menu-list > li > button svg {
+                width: 22px !important;
+                height: 22px !important;
+            }
+            #top-menu-list > li > a.active,
+            #top-menu-list > li > button.active,
+            #top-menu-list > li > a:hover,
+            #top-menu-list > li > button:hover {
+                color: #0f172a !important;
+                background: #f1f5f9 !important;
+            }
+
+            /* 5) Conteúdo principal */
+            .main-content { padding: 12px 12px 24px !important; }
+            .header {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 10px;
+            }
+            .header-right { width: 100%; justify-content: flex-end; }
+            .header-left h1 { font-size: 20px; }
+
+            /* 6) Formulários em coluna */
+            .form-row { flex-direction: column; }
+            .form-row > .form-col { width: 100% !important; flex: 1 1 100% !important; }
+
+            /* 7) Modais */
+            .modal:not(.modal-fullscreen) {
+                max-width: 96% !important;
+                max-height: 92vh !important;
+            }
+            .modal-fullscreen {
+                width: 100% !important;
+                height: 100vh !important;
+                max-width: 100% !important;
+                border-radius: 0 !important;
+                margin: 0 !important;
+            }
+
+            /* 8) Painel de notificações acima da nav */
+            #notification-panel { bottom: 80px !important; }
+        }
+    </style>
 </head>
 <body>
 
@@ -599,7 +788,6 @@
         </div>
     </div>
 </div>
-
 <!-- ============ LOGIN PAGE ============ -->
 <div id="login-page" class="login-container hidden">
     <div class="login-split">
@@ -718,18 +906,6 @@
 
 <!-- ============ APP CONTAINER ============ -->
 <div id="app-container" class="container hidden">
-    <div id="mobile-vehicle-bar">
-  <!-- Os itens serão inseridos via JavaScript ou manualmente -->
-  <div class="vehicle-card active">
-    <span>ABC-1234</span>
-    <span class="vehicle-plate">Modelo X</span>
-  </div>
-  <div class="vehicle-card">
-    <span>DEF-5678</span>
-    <span class="vehicle-plate">Modelo Y</span>
-  </div>
-  <!-- ... -->
-</div>
     <header class="top-menu">
         <div class="top-menu-left">
             <button class="mobile-menu-btn" id="mobile-menu-toggle">
@@ -757,6 +933,9 @@
             </button>
         </div>
     </header>
+
+    <!-- ⬇️ NOVO: barra de veículos mobile -->
+    <div id="mobile-vehicle-bar" aria-label="Selecionar veículo"></div>
 
     <div class="main-content">
         <div class="header">
@@ -1481,7 +1660,6 @@
         </div>
     </div>
 </div>
-
 <!-- ============ MODAIS AUXILIARES ============ -->
 
 <div class="modal-overlay" id="modal-gerenciar-veiculos">
@@ -1871,7 +2049,6 @@
 </div>
 
 <div class="notification-panel" id="notification-panel"></div>
-
 <!-- ============ SCRIPT DE HARDENING DA IMAGEM + TOGGLE FORM ============ -->
 <script>
 (function hardenLoginImage() {
@@ -1921,5 +2098,89 @@
 </script>
 
 <script type="module" src="js/main.js"></script>
+
+<!-- ============================================================
+     BARRA DE VEÍCULOS MOBILE (estilo Drivvo)
+     Auto-preenche a partir de: window.vehicles / window.fleetVehicles
+     / window.fleet / window.frota / localStorage / fallback vazio.
+     Para preencher manualmente, chame:
+        window.updateMobileVehicleBar(arrayDeVeiculos)
+     Cada veículo deve ter ao menos { placa, modelo } (ou campos equivalentes).
+     ============================================================ -->
+<script>
+(function () {
+  'use strict';
+  var STORAGE_KEY = 'ssot_active_vehicle';
+
+  function escapeHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (m) {
+      return { '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m];
+    });
+  }
+  function pick(v, fields, fb) {
+    for (var i = 0; i < fields.length; i++) {
+      if (v && v[fields[i]] != null && v[fields[i]] !== '') return v[fields[i]];
+    }
+    return fb;
+  }
+  function renderVehicles(vehicles) {
+    var bar = document.getElementById('mobile-vehicle-bar');
+    if (!bar) return;
+    bar.innerHTML = '';
+    if (!Array.isArray(vehicles) || !vehicles.length) {
+      bar.innerHTML = '<span class="mvb-empty">Nenhum veículo cadastrado</span>';
+      return;
+    }
+    var activeId = sessionStorage.getItem(STORAGE_KEY) || '';
+    vehicles.forEach(function (v) {
+      var id    = pick(v, ['id','placa','plate','key'], '');
+      var plate = pick(v, ['placa','plate','id','name'], '—');
+      var model = pick(v, ['modelo','model','marca','name'], '');
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mvb-card' + (String(id) === String(activeId) ? ' active' : '');
+      btn.setAttribute('data-vehicle-id', id);
+      btn.innerHTML =
+        '<span class="mvb-plate">' + escapeHtml(plate) + '</span>' +
+        (model ? '<span class="mvb-model">' + escapeHtml(model) + '</span>' : '');
+      btn.addEventListener('click', function () {
+        bar.querySelectorAll('.mvb-card').forEach(function (c) { c.classList.remove('active'); });
+        btn.classList.add('active');
+        sessionStorage.setItem(STORAGE_KEY, id);
+        window.dispatchEvent(new CustomEvent('ssot:vehicle-change', {
+          detail: { id: id, vehicle: v }
+        }));
+      });
+      bar.appendChild(btn);
+    });
+  }
+
+  /* API pública — chame de onde você carrega a frota no seu main.js */
+  window.updateMobileVehicleBar = renderVehicles;
+
+  function autoPopulate() {
+    var g = [window.vehicles, window.fleetVehicles, window.fleet, window.frota];
+    for (var i = 0; i < g.length; i++) {
+      if (Array.isArray(g[i]) && g[i].length) return renderVehicles(g[i]);
+    }
+    try {
+      var keys = ['vehicles','fleet','fleetVehicles','ssot_vehicles','frota'];
+      for (var k = 0; k < keys.length; k++) {
+        var raw = localStorage.getItem(keys[k]);
+        if (raw) {
+          var data = JSON.parse(raw);
+          if (Array.isArray(data) && data.length) return renderVehicles(data);
+        }
+      }
+    } catch (e) {}
+    renderVehicles([]);
+  }
+  function boot() { autoPopulate(); }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else { boot(); }
+  setTimeout(boot, 2500); // re-tenta após Firebase carregar
+})();
+</script>
 </body>
 </html>
