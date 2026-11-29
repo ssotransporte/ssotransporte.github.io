@@ -1,8 +1,9 @@
 'use strict';
 
+// Mapeamento exato dos nós do seu SSOT
 const NODES = {
   vehicles: 'vehicles',
-  trips: 'fleetTrips',          // Usado para Percurso
+  trips: 'fleetTrips',          // O site principal usa este nó para viagens/percursos
   abastecimentos: 'abastecimentos',
   checklists: 'checklists',
   servicos: 'servicos'
@@ -18,9 +19,14 @@ const listeners = [];
 window.initApp = function (user) {
   currentUser = user;
 
+  // Preenche a aba de Configurações
   const userInfo = document.getElementById('config-user-info');
   if (userInfo) {
-    userInfo.innerHTML = `<h4>${user.displayName || 'Usuário'}</h4><p>${user.email || ''}</p>`;
+    userInfo.innerHTML = `
+      <strong>${user.displayName || 'Usuário'}</strong>
+      <p>${user.email}</p>
+      <p>ID: ${user.uid}</p>
+    `;
   }
 
   const saved = sessionStorage.getItem(STORAGE_KEY);
@@ -29,6 +35,22 @@ window.initApp = function (user) {
   setupNavegacao();
   setupActionSheet();
   setupAddModal();
+  setupConfiguracoes();
+
+  // Monitorar status de conexão
+  const isOnline = db.ref('.info/connected');
+  isOnline.on('value', (snap) => {
+    const statusEl = document.getElementById('connection-status');
+    if (statusEl) {
+      if (snap.val() === true) {
+        statusEl.textContent = 'Online';
+        statusEl.className = 'status-badge online';
+      } else {
+        statusEl.textContent = 'Offline';
+        statusEl.className = 'status-badge offline';
+      }
+    }
+  });
 
   carregarVeiculos();
   carregarRegistros();
@@ -110,12 +132,14 @@ function getFilteredRecords(tipo) {
   if (currentVehicleId !== 'all') {
     list = list.filter(r => String(r.vehicleId) === String(currentVehicleId));
   }
+  // Ordena do mais recente para o mais antigo
   list.sort((a, b) => toMs(b.date) - toMs(a.date));
   return list;
 }
 
 // ============ RENDERIZAÇÃO ============
 function renderAllLists() {
+  document.getElementById('global-loading').classList.add('hidden');
   renderList('historico', null);
   renderList('checklist', 'checklists');
   renderList('abastecimentos', 'abastecimentos');
@@ -166,11 +190,11 @@ function renderRecordCard(r) {
   let detail = '';
   const d = r.raw;
   if (r._type === 'abastecimentos') {
-    detail = `${d.litros || 0} L • R$ ${d.valor || '0,00'}`;
+    detail = `${d.litros || 0} L • R$ ${formatCurrency(d.valor)}`;
   } else if (r._type === 'percursos') {
-    detail = `${d.origem || '?'} → ${d.destino || '?'} ${d.km ? '• '+d.km+' km' : ''}`;
+    detail = `${d.origem || d.origin || '?'} → ${d.destino || d.destination || '?'} ${d.km ? '• '+d.km+' km' : ''}`;
   } else if (r._type === 'servicos') {
-    detail = `${d.descricao || 'Serviço'} • R$ ${d.valor || '0,00'}`;
+    detail = `${d.descricao || d.description || 'Serviço'} • R$ ${formatCurrency(d.valor)}`;
   } else if (r._type === 'checklists') {
     detail = `Status: ${d.status || 'N/A'}`;
   }
@@ -205,6 +229,20 @@ function setupNavegacao() {
       const panel = document.getElementById('tab-' + tab);
       if (panel) panel.classList.add('active');
     });
+  });
+
+  // Botão de Refresh no Header
+  document.getElementById('refresh-data-btn').addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    btn.classList.add('spinning');
+    document.getElementById('global-loading').classList.remove('hidden');
+    
+    // O Firebase já atualiza automaticamente por conta do .on('value'),
+    // mas forçamos um re-render para dar feedback visual ao usuário
+    setTimeout(() => {
+      renderAllLists();
+      btn.classList.remove('spinning');
+    }, 800);
   });
 }
 
@@ -249,20 +287,20 @@ function abrirFormulario(action) {
   let html = '';
   if (action === 'percurso') {
     html = `
-      <div class="form-group"><label>Origem</label><input type="text" id="f-origem" class="form-control" required></div>
-      <div class="form-group"><label>Destino</label><input type="text" id="f-destino" class="form-control" required></div>
-      <div class="form-group"><label>KM Rodados</label><input type="number" id="f-km" class="form-control"></div>
+      <div class="form-group"><label>Origem</label><input type="text" id="f-origem" class="form-control" placeholder="Ex: Sede" required></div>
+      <div class="form-group"><label>Destino</label><input type="text" id="f-destino" class="form-control" placeholder="Ex: Filial Centro" required></div>
+      <div class="form-group"><label>KM Rodados</label><input type="number" id="f-km" class="form-control" placeholder="0"></div>
     `;
   } else if (action === 'abastecimento') {
     html = `
-      <div class="form-group"><label>Litros</label><input type="number" step="0.01" id="f-litros" class="form-control" required></div>
-      <div class="form-group"><label>Valor Total (R$)</label><input type="number" step="0.01" id="f-valor" class="form-control" required></div>
-      <div class="form-group"><label>KM Atual (opcional)</label><input type="number" id="f-km-veiculo" class="form-control"></div>
+      <div class="form-group"><label>Litros</label><input type="number" step="0.01" id="f-litros" class="form-control" placeholder="0.00" required></div>
+      <div class="form-group"><label>Valor Total (R$)</label><input type="number" step="0.01" id="f-valor" class="form-control" placeholder="0.00" required></div>
+      <div class="form-group"><label>KM Atual (opcional)</label><input type="number" id="f-km-veiculo" class="form-control" placeholder="0"></div>
     `;
   } else if (action === 'servico') {
     html = `
-      <div class="form-group"><label>Descrição do Serviço</label><input type="text" id="f-desc" class="form-control" required></div>
-      <div class="form-group"><label>Valor (R$)</label><input type="number" step="0.01" id="f-valor" class="form-control"></div>
+      <div class="form-group"><label>Descrição do Serviço</label><input type="text" id="f-desc" class="form-control" placeholder="Ex: Troca de óleo" required></div>
+      <div class="form-group"><label>Valor (R$)</label><input type="number" step="0.01" id="f-valor" class="form-control" placeholder="0.00"></div>
     `;
   } else if (action === 'checklist') {
     html = `
@@ -272,7 +310,7 @@ function abrirFormulario(action) {
           <option value="Com Pendências">Com Pendências</option>
         </select>
       </div>
-      <div class="form-group"><label>Observações</label><input type="text" id="f-obs" class="form-control"></div>
+      <div class="form-group"><label>Observações</label><input type="text" id="f-obs" class="form-control" placeholder="Opcional"></div>
     `;
   }
 
@@ -297,7 +335,7 @@ function setupAddModal() {
     btn.disabled = true;
 
     const timestamp = Date.now();
-    // Payload base que todos os registros terão
+    // Payload PADRÃO que o site principal do SSOT vai entender perfeitamente
     let payload = { 
       vehicleId: currentVehicleId, 
       date: timestamp, 
@@ -311,6 +349,7 @@ function setupAddModal() {
       payload.origem = document.getElementById('f-origem').value;
       payload.destino = document.getElementById('f-destino').value;
       payload.km = document.getElementById('f-km').value;
+      payload.status = 'concluida'; // Para aparecer bonitinho no SSOT
     } else if (currentActionType === 'abastecimento') {
       targetNode = NODES.abastecimentos;
       payload.litros = document.getElementById('f-litros').value;
@@ -326,12 +365,11 @@ function setupAddModal() {
       payload.obs = document.getElementById('f-obs').value;
     }
 
-    // Salva no Firebase
+    // Envia pro Firebase
     db.ref(targetNode).push(payload)
       .then(() => {
         close();
         form.reset();
-        // O Firebase já escuta mudanças em (carregarRegistros), então a lista atualiza sozinha!
       })
       .catch(err => {
         alert('Erro ao salvar no banco: ' + err.message);
@@ -341,6 +379,42 @@ function setupAddModal() {
         btn.disabled = false;
       });
   });
+}
+
+// ============ CONFIGURAÇÕES ============
+function setupConfiguracoes() {
+  const btnPass = document.getElementById('btn-change-password');
+  const msgEl = document.getElementById('password-msg');
+  const inputPass = document.getElementById('new-password');
+
+  if (btnPass) {
+    btnPass.addEventListener('click', () => {
+      const newPass = inputPass.value;
+      if (newPass.length < 6) {
+        msgEl.textContent = 'A senha deve ter no mínimo 6 caracteres.';
+        msgEl.style.color = '#ef4444';
+        return;
+      }
+
+      btnPass.textContent = 'Atualizando...';
+      btnPass.disabled = true;
+
+      currentUser.updatePassword(newPass)
+        .then(() => {
+          msgEl.textContent = 'Senha atualizada com sucesso!';
+          msgEl.style.color = '#22c55e';
+          inputPass.value = '';
+        })
+        .catch((error) => {
+          msgEl.textContent = 'Erro: ' + (error.code === 'auth/requires-recent-login' ? 'Faça login novamente para alterar.' : error.message);
+          msgEl.style.color = '#ef4444';
+        })
+        .finally(() => {
+          btnPass.textContent = 'Atualizar Senha';
+          btnPass.disabled = false;
+        });
+    });
+  }
 }
 
 // ============ UTILS ============
@@ -357,6 +431,11 @@ function formatDateTime(v) {
   const d = new Date(t);
   const pad = n => String(n).padStart(2, '0');
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatCurrency(val) {
+  if (!val) return '0,00';
+  return parseFloat(val).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 window.addEventListener('beforeunload', () => {
