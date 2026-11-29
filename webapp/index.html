@@ -8,13 +8,19 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="favicon.ico">
   <link rel="stylesheet" href="css/app.css">
-  <!-- Firebase (compat) -->
+  
+  <!-- 1. Firebase SDK -->
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
-  <!-- Config e scripts do app -->
+  
+  <!-- 2. Configuração -->
   <script src="js/firebase-config.js"></script>
+  
+  <!-- 3. Login -->
   <script src="js/auth.js"></script>
+  
+  <!-- 4. App (defer para rodar depois do HTML) -->
   <script src="js/app.js" defer></script>
 </head>
 <body>
