@@ -1,8 +1,8 @@
 // ============================================================
-// SSOT - CONFIGURAÇÃO DO FIREBASE (Modo Compat)
+// firebase-config.js
 // ============================================================
 
-var firebaseConfig = {
+export const firebaseConfig = {
     apiKey: "AIzaSyDHdtoyS08malnQSOPPkJn98mTz-Gafr-A",
     authDomain: "ssot-ed9b1.firebaseapp.com",
     databaseURL: "https://ssot-ed9b1-default-rtdb.firebaseio.com",
@@ -12,16 +12,5 @@ var firebaseConfig = {
     appId: "1:406743350807:web:14d20e165e4adb1f912652"
 };
 
-if (typeof firebase === 'undefined') {
-  console.error('[SSOT] Firebase SDK não carregado.');
-} else {
-  if (!firebase.apps.length) {
-    firebase.initializeApp(firebaseConfig);
-  }
-  
-  // Cria as variáveis globais para o resto do app usar
-  window.auth = firebase.auth();
-  window.db   = firebase.database();
-  
-  console.log('[SSOT] Firebase inicializado com sucesso.');
-}
+// Chave do reCAPTCHA V3 do App Check (extraída do seu main.js)
+export const RECAPTCHA_SITE_KEY = '6LdT8ikuAAAAAD9gymlGt5UZG1pDvYg-IDXXrU2c';
