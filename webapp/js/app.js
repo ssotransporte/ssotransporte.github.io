@@ -1,11 +1,8 @@
-// ============================================================
-// SSOT App — Operações (app.js)
-// ============================================================
 'use strict';
 
 const NODES = {
   vehicles: 'vehicles',
-  trips: 'fleetTrips',          // Percursos
+  trips: 'fleetTrips',          // Usado para Percurso
   abastecimentos: 'abastecimentos',
   checklists: 'checklists',
   servicos: 'servicos'
@@ -21,13 +18,9 @@ const listeners = [];
 window.initApp = function (user) {
   currentUser = user;
 
-  // Info do usuário na aba de Configurações
   const userInfo = document.getElementById('config-user-info');
   if (userInfo) {
-    userInfo.innerHTML = `
-      <h4>${user.displayName || 'Usuário'}</h4>
-      <p>${user.email || ''}</p>
-    `;
+    userInfo.innerHTML = `<h4>${user.displayName || 'Usuário'}</h4><p>${user.email || ''}</p>`;
   }
 
   const saved = sessionStorage.getItem(STORAGE_KEY);
@@ -55,9 +48,8 @@ function carregarVeiculos() {
       km: v.km || v.odometro || v.kilometragem || '—'
     }));
     vehicles.sort((a, b) => String(a.placa).localeCompare(String(b.placa), 'pt-BR'));
-    
     renderVehicleBar();
-    renderLeituras(); // Renderiza a guia de leituras
+    renderLeituras(); 
   });
   listeners.push({ ref, cb });
 }
@@ -109,7 +101,6 @@ function carregarRegistros() {
       }));
       renderAllLists();
     });
-    listeners.push({ ref, cb });
   });
 }
 
@@ -147,11 +138,10 @@ function renderLeituras() {
   if (!container) return;
 
   if (!vehicles.length) {
-    container.innerHTML = '<p class="empty-msg">Nenhum veículo cadastrado.</p>';
+    container.innerHTML = '<p class="empty-msg">Nenhum veículo cadastrado no sistema.</p>';
     return;
   }
 
-  // Exibe os veículos como cards
   container.innerHTML = vehicles.map(v => `
     <div class="list-item">
       <div class="item-header">
@@ -172,7 +162,18 @@ function renderRecordCard(r) {
   
   const dateStr = r.date ? formatDateTime(r.date) : '—';
   const vehicleTxt = getVehicleLabel(r.vehicleId);
-  const detail = buildDetail(r);
+  
+  let detail = '';
+  const d = r.raw;
+  if (r._type === 'abastecimentos') {
+    detail = `${d.litros || 0} L • R$ ${d.valor || '0,00'}`;
+  } else if (r._type === 'percursos') {
+    detail = `${d.origem || '?'} → ${d.destino || '?'} ${d.km ? '• '+d.km+' km' : ''}`;
+  } else if (r._type === 'servicos') {
+    detail = `${d.descricao || 'Serviço'} • R$ ${d.valor || '0,00'}`;
+  } else if (r._type === 'checklists') {
+    detail = `Status: ${d.status || 'N/A'}`;
+  }
 
   return `
     <div class="list-item">
@@ -181,28 +182,9 @@ function renderRecordCard(r) {
         <span class="item-date">${dateStr}</span>
       </div>
       <span class="item-title">${vehicleTxt}</span>
-      ${detail ? `<span class="item-detail">${detail}</span>` : ''}
+      <span class="item-detail">${detail}</span>
     </div>
   `;
-}
-
-function buildDetail(r) {
-  const d = r.raw;
-  const parts = [];
-  if (r._type === 'abastecimentos') {
-    if (d.litros) parts.push(d.litros + ' L');
-    if (d.valor) parts.push('R$ ' + d.valor);
-  } else if (r._type === 'percursos') {
-    if (d.origem && d.destino) parts.push(`${d.origem} → ${d.destino}`);
-    if (d.km) parts.push(d.km + ' km');
-  } else if (r._type === 'servicos') {
-    if (d.descricao) parts.push(d.descricao);
-    if (d.valor) parts.push('R$ ' + d.valor);
-  } else if (r._type === 'checklists') {
-    if (d.status) parts.push(d.status);
-    if (d.obs) parts.push(d.obs);
-  }
-  return parts.join(' • ');
 }
 
 function getVehicleLabel(id) {
@@ -252,7 +234,7 @@ let currentActionType = '';
 
 function abrirFormulario(action) {
   if (currentVehicleId === 'all') {
-    alert('Por favor, selecione um veículo na barra acima antes de adicionar um registro.');
+    alert('Atenção: Selecione um veículo específico na barra acima antes de adicionar.');
     return;
   }
 
@@ -269,12 +251,13 @@ function abrirFormulario(action) {
     html = `
       <div class="form-group"><label>Origem</label><input type="text" id="f-origem" class="form-control" required></div>
       <div class="form-group"><label>Destino</label><input type="text" id="f-destino" class="form-control" required></div>
-      <div class="form-group"><label>KM Rodados (Opcional)</label><input type="number" id="f-km" class="form-control"></div>
+      <div class="form-group"><label>KM Rodados</label><input type="number" id="f-km" class="form-control"></div>
     `;
   } else if (action === 'abastecimento') {
     html = `
       <div class="form-group"><label>Litros</label><input type="number" step="0.01" id="f-litros" class="form-control" required></div>
-      <div class="form-group"><label>Valor (R$)</label><input type="number" step="0.01" id="f-valor" class="form-control" required></div>
+      <div class="form-group"><label>Valor Total (R$)</label><input type="number" step="0.01" id="f-valor" class="form-control" required></div>
+      <div class="form-group"><label>KM Atual (opcional)</label><input type="number" id="f-km-veiculo" class="form-control"></div>
     `;
   } else if (action === 'servico') {
     html = `
@@ -314,7 +297,13 @@ function setupAddModal() {
     btn.disabled = true;
 
     const timestamp = Date.now();
-    let payload = { vehicleId: currentVehicleId, date: timestamp, userId: currentUser.uid };
+    // Payload base que todos os registros terão
+    let payload = { 
+      vehicleId: currentVehicleId, 
+      date: timestamp, 
+      createdBy: currentUser.uid,
+      createdByName: currentUser.displayName || currentUser.email
+    };
     let targetNode = '';
 
     if (currentActionType === 'percurso') {
@@ -326,6 +315,7 @@ function setupAddModal() {
       targetNode = NODES.abastecimentos;
       payload.litros = document.getElementById('f-litros').value;
       payload.valor = document.getElementById('f-valor').value;
+      payload.km = document.getElementById('f-km-veiculo').value;
     } else if (currentActionType === 'servico') {
       targetNode = NODES.servicos;
       payload.descricao = document.getElementById('f-desc').value;
@@ -336,14 +326,15 @@ function setupAddModal() {
       payload.obs = document.getElementById('f-obs').value;
     }
 
+    // Salva no Firebase
     db.ref(targetNode).push(payload)
       .then(() => {
         close();
         form.reset();
-        // Se estiver no histórico, atualiza a tela automaticamente
+        // O Firebase já escuta mudanças em (carregarRegistros), então a lista atualiza sozinha!
       })
       .catch(err => {
-        alert('Erro ao salvar: ' + err.message);
+        alert('Erro ao salvar no banco: ' + err.message);
       })
       .finally(() => {
         btn.textContent = 'Salvar';
