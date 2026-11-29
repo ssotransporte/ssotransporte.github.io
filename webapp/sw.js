@@ -1,21 +1,35 @@
-const CACHE = 'ssot-app-v1';
+// SSOT Mobile - Service Worker (rede primeiro, cache como reserva)
+const CACHE = 'ssot-app-v2';
 const ASSETS = [
-  '/webapp/',
-  '/webapp/index.html',
-  '/webapp/css/app.css',
-  '/webapp/js/firebase-config.js',
-  '/webapp/js/auth.js',
-  '/webapp/js/app.js',
-  '/webapp/manifest.json',
-  '/webapp/favicon.ico'
+  './', 'index.html', 'css/app.css', 'js/app.js', 'js/firebase-config.js', 'manifest.json', 'favicon.ico'
 ];
 
-self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)));
+self.addEventListener('install', (e) => {
+  self.skipWaiting();
+  e.waitUntil(caches.open(CACHE).then(c => Promise.all(ASSETS.map(a => c.add(a).catch(() => {})))));
 });
 
-self.addEventListener('fetch', e => {
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
+    caches.keys()
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  // Só arquivos do próprio site; Firebase/Google passam direto
+  if (url.origin !== location.origin) return;
+
   e.respondWith(
-    caches.match(e.request).then(r => r || fetch(e.request))
+    fetch(req)
+      .then(res => {
+        if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
+        return res;
+      })
+      .catch(() => caches.match(req).then(r => r || caches.match('index.html')))
   );
 });
