@@ -1,7 +1,5 @@
 'use strict';
 
-// ============ NOSSOS "CHUTES" DE NOMES ============
-// Se os dados não aparecerem, o console vai nos dizer o nome correto.
 const NODES = {
   vehicles: 'vehicles',
   trips: 'fleetTrips',
@@ -19,8 +17,7 @@ const listeners = [];
 
 window.initApp = function (user) {
   currentUser = user;
-  console.log("👤 [LOGIN] Usuário logado:", user.email);
-
+  
   const userInfo = document.getElementById('config-user-info');
   if (userInfo) {
     userInfo.innerHTML = `<strong>${user.displayName || 'Usuário'}</strong><p>${user.email}</p>`;
@@ -32,21 +29,7 @@ window.initApp = function (user) {
   setupNavegacao();
   setupActionSheet();
   setupAddModal();
-
-  // ---- DIAGNÓSTICO INICIAL ----
-  console.log("🔍 [DIAGNÓSTICO] Buscando dados no Firebase...");
-  
-  db.ref('.info/connected').on('value', (snap) => {
-    console.log("🌐 [DIAGNÓSTICO] Conexão com Firebase:", snap.val() ? "ONLINE" : "OFFLINE");
-  });
-
-  // Vamos testar a leitura da raiz para ver os nomes das tabelas
-  db.ref('/').once('value').then(rootSnap => {
-    console.log("📦 [DIAGNÓSTICO] Tabelas encontradas na RAIZ do banco:", Object.keys(rootSnap.val() || {}));
-  }).catch(err => {
-    console.error("❌ [DIAGNÓSTICO] ERRO AO LER A RAIZ (Provável problema nas Regras de Segurança):", err);
-    alert("Erro de permissão no Firebase. Verifique as regras.");
-  });
+  setupConfiguracoes();
 
   carregarVeiculos();
   carregarRegistros();
@@ -54,34 +37,36 @@ window.initApp = function (user) {
 
 // ============ VEÍCULOS ============
 function carregarVeiculos() {
-  console.log(`🔍 [DIAGNÓSTICO] Tentando ler veículos na tabela: "${NODES.vehicles}"...`);
   const ref = db.ref(NODES.vehicles);
-  
   const cb = ref.on('value', snap => {
-    const data = snap.val();
-    console.log(`✅ [DIAGNÓSTICO] Resposta de "${NODES.vehicles}":`, data);
+    const data = snap.val() || {};
     
-    if (!data) {
-      console.warn(`⚠️ A tabela "${NODES.vehicles}" está vazia ou não existe.`);
-      renderLeituras();
-      return;
-    }
+    // Transforma o objeto do Firebase em Array
+    vehicles = Object.entries(data).map(([id, v]) => {
+      // Mapeia os campos com segurança (aceita variações)
+      let placa = v.placa || v.plate || v.Placa || 'S/ Placa';
+      let modelo = v.modelo || v.model || v.Modelo || '';
+      
+      return {
+        id: id,               // ID gerado pelo Firebase (ex: -Mxyz...)
+        key: id,
+        placa: String(placa),
+        modelo: String(modelo),
+        marca: v.marca || '',
+        ano: v.ano || '',
+        km: v.km || v.odometro || v.kilometragem || '—'
+      };
+    });
 
-    vehicles = Object.entries(data).map(([id, v]) => ({
-      id,
-      placa: v.placa || v.plate || id,
-      modelo: v.modelo || v.model || '',
-      marca: v.marca || '',
-      ano: v.ano || '',
-      km: v.km || v.odometro || v.kilometragem || '—'
-    }));
-    vehicles.sort((a, b) => String(a.placa).localeCompare(String(b.placa), 'pt-BR'));
+    // Ordena alfabeticamente pela placa
+    vehicles.sort((a, b) => a.placa.localeCompare(b.placa));
+    
     renderVehicleBar();
     renderLeituras(); 
   }, err => {
-    console.error(`❌ [DIAGNÓSTICO] ERRO ao ler "${NODES.vehicles}":`, err.message);
+    console.error("Erro ao ler veículos:", err);
+    alert("Erro de permissão ao ler os veículos. Verifique as regras no Firebase.");
   });
-  
   listeners.push({ ref, cb });
 }
 
@@ -120,28 +105,28 @@ const TIPOS = ['abastecimentos', 'checklists', 'percursos', 'servicos'];
 function carregarRegistros() {
   TIPOS.forEach(tipo => {
     const nodeName = tipo === 'percursos' ? NODES.trips : NODES[tipo];
-    console.log(`🔍 [DIAGNÓSTICO] Tentando ler "${tipo}" na tabela: "${nodeName}"...`);
-    
     const ref = db.ref(nodeName);
     const cb = ref.on('value', snap => {
-      const data = snap.val();
+      const data = snap.val() || {};
       
-      if (data) {
-         console.log(`✅ [DIAGNÓSTICO] Resposta de "${nodeName}":`, data);
-      } else {
-         console.warn(`⚠️ A tabela "${nodeName}" está vazia ou não existe.`);
-      }
+      records[tipo] = Object.entries(data).map(([id, r]) => {
+        // Tenta achar o ID do veículo nas mais variadas formas que o SSOT possa ter salvo
+        let vId = r.vehicleId || r.veiculoId || r.veiculo || r.vehicle_id || r.idVeiculo || r.placa || r.veiculo_placa || '';
+        
+        // Tenta achar a data nas mais variadas formas
+        let d = r.date || r.data || r.timestamp || r.createdAt || r.dataSaida || null;
 
-      records[tipo] = Object.entries(data || {}).map(([id, r]) => ({
-        id,
-        _type: tipo,
-        vehicleId: r.vehicleId || r.veiculoId || r.veiculo || r.vehicle_id || '', // Procura em várias opções
-        date: r.date || r.data || r.timestamp || r.createdAt || null,
-        raw: r
-      }));
+        return {
+          id,
+          _type: tipo,
+          vehicleId: String(vId),
+          date: d,
+          raw: r
+        };
+      });
       renderAllLists();
     }, err => {
-      console.error(`❌ [DIAGNÓSTICO] ERRO ao ler "${nodeName}":`, err.message);
+      console.warn(`Erro ou sem permissão na tabela: ${nodeName}`, err);
     });
   });
 }
@@ -150,8 +135,17 @@ function getFilteredRecords(tipo) {
   let list = tipo ? [...records[tipo]] : TIPOS.flatMap(t => records[t]);
 
   if (currentVehicleId !== 'all') {
-    list = list.filter(r => String(r.vehicleId) === String(currentVehicleId));
+    // Verifica se o ID do veículo bate com o ID selecionado OU com a Placa
+    const veiculoSelecionado = vehicles.find(v => String(v.id) === String(currentVehicleId));
+    
+    list = list.filter(r => {
+      let matchId = String(r.vehicleId) === String(currentVehicleId);
+      let matchPlaca = veiculoSelecionado && String(r.vehicleId) === String(veiculoSelecionado.placa);
+      return matchId || matchPlaca;
+    });
   }
+  
+  // Ordena por data (do mais recente pro mais antigo)
   list.sort((a, b) => toMs(b.date) - toMs(a.date));
   return list;
 }
@@ -181,7 +175,7 @@ function renderLeituras() {
   if (!container) return;
 
   if (!vehicles.length) {
-    container.innerHTML = '<p class="empty-msg">Nenhum veículo cadastrado.</p>';
+    container.innerHTML = '<p class="empty-msg">Nenhum veículo cadastrado no Firebase.</p>';
     return;
   }
 
@@ -218,11 +212,6 @@ function renderRecordCard(r) {
     detail = `Status: ${d.status || 'N/A'}`;
   }
 
-  // Se achar os dados mas o ID não bater, avisa no card para facilitar o debug
-  if (!vehicleTxt || vehicleTxt.includes("não informado")) {
-      detail += ` (ID do veículo no banco: ${r.vehicleId})`;
-  }
-
   return `
     <div class="list-item">
       <div class="item-header">
@@ -237,7 +226,8 @@ function renderRecordCard(r) {
 
 function getVehicleLabel(id) {
   if (!id) return 'Veículo não informado';
-  const v = vehicles.find(x => String(x.id) === String(id));
+  // Procura o veículo pelo ID (Firebase Key) OU pela Placa
+  const v = vehicles.find(x => String(x.id) === String(id) || String(x.placa) === String(id));
   return v ? (v.modelo ? v.placa + ' - ' + v.modelo : v.placa) : 'Veículo ' + id;
 }
 
@@ -254,6 +244,19 @@ function setupNavegacao() {
       if (panel) panel.classList.add('active');
     });
   });
+
+  const refreshBtn = document.getElementById('refresh-data-btn');
+  if(refreshBtn) {
+      refreshBtn.addEventListener('click', (e) => {
+        const btn = e.currentTarget;
+        btn.classList.add('spinning');
+        document.getElementById('global-loading').classList.remove('hidden');
+        setTimeout(() => {
+          renderAllLists();
+          btn.classList.remove('spinning');
+        }, 800);
+      });
+  }
 }
 
 // ============ BOTTOM SHEET E ADIÇÃO ============
@@ -282,7 +285,7 @@ let currentActionType = '';
 
 function abrirFormulario(action) {
   if (currentVehicleId === 'all') {
-    alert('Atenção: Selecione um veículo na barra acima antes de adicionar.');
+    alert('Atenção: Selecione um veículo específico na barra acima antes de adicionar.');
     return;
   }
 
@@ -345,10 +348,13 @@ function setupAddModal() {
     btn.disabled = true;
 
     const timestamp = Date.now();
-    
-    // Payload Base
+    const veiculoAtual = vehicles.find(v => String(v.id) === String(currentVehicleId));
+    const placaAtual = veiculoAtual ? veiculoAtual.placa : '';
+
+    // Payload configurado para o padrão do seu SSOT
     let payload = { 
-      vehicleId: currentVehicleId, 
+      vehicleId: currentVehicleId, // ID do Firebase
+      placa: placaAtual,           // Placa (redundância para segurança)
       date: timestamp, 
       createdBy: currentUser.uid,
       createdByName: currentUser.displayName || currentUser.email
@@ -376,16 +382,13 @@ function setupAddModal() {
       payload.obs = document.getElementById('f-obs').value;
     }
 
-    console.log(`📤 [DIAGNÓSTICO] Tentando salvar em "${targetNode}":`, payload);
-
     db.ref(targetNode).push(payload)
       .then(() => {
         close();
         form.reset();
-        alert("Salvo com sucesso!");
+        alert('Salvo com sucesso!');
       })
       .catch(err => {
-        console.error(`❌ [DIAGNÓSTICO] ERRO ao salvar em "${targetNode}":`, err);
         alert('Erro ao salvar: ' + err.message);
       })
       .finally(() => {
@@ -395,7 +398,63 @@ function setupAddModal() {
   });
 }
 
-// Utils omitidos para focar no diagnóstico (mantenha as funções anteriores)
-function toMs(v) { if (!v) return 0; if (typeof v === 'number') return v; const t = new Date(v).getTime(); return isNaN(t) ? 0 : t; }
-function formatDateTime(v) { const t = toMs(v); if (!t) return '—'; const d = new Date(t); const pad = n => String(n).padStart(2, '0'); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; }
-function formatCurrency(val) { if (!val) return '0,00'; return parseFloat(val).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+// ============ CONFIGURAÇÕES ============
+function setupConfiguracoes() {
+  const btnPass = document.getElementById('btn-change-password');
+  const msgEl = document.getElementById('password-msg');
+  const inputPass = document.getElementById('new-password');
+
+  if (btnPass) {
+    btnPass.addEventListener('click', () => {
+      const newPass = inputPass.value;
+      if (newPass.length < 6) {
+        msgEl.textContent = 'A senha deve ter no mínimo 6 caracteres.';
+        msgEl.style.color = '#ef4444';
+        return;
+      }
+
+      btnPass.textContent = 'Atualizando...';
+      btnPass.disabled = true;
+
+      currentUser.updatePassword(newPass)
+        .then(() => {
+          msgEl.textContent = 'Senha atualizada com sucesso!';
+          msgEl.style.color = '#22c55e';
+          inputPass.value = '';
+        })
+        .catch((error) => {
+          msgEl.textContent = 'Erro: ' + (error.code === 'auth/requires-recent-login' ? 'Faça login novamente.' : error.message);
+          msgEl.style.color = '#ef4444';
+        })
+        .finally(() => {
+          btnPass.textContent = 'Atualizar Senha';
+          btnPass.disabled = false;
+        });
+    });
+  }
+}
+
+// ============ UTILS ============
+function toMs(v) {
+  if (!v) return 0;
+  if (typeof v === 'number') return v;
+  const t = new Date(v).getTime();
+  return isNaN(t) ? 0 : t;
+}
+
+function formatDateTime(v) {
+  const t = toMs(v);
+  if (!t) return '—';
+  const d = new Date(t);
+  const pad = n => String(n).padStart(2, '0');
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatCurrency(val) {
+  if (!val) return '0,00';
+  return parseFloat(val).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+window.addEventListener('beforeunload', () => {
+  listeners.forEach(l => { try { l.ref.off('value', l.cb); } catch (e) {} });
+});
