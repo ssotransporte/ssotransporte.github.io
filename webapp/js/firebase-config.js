@@ -12,5 +12,5 @@ export const firebaseConfig = {
     appId: "1:406743350807:web:14d20e165e4adb1f912652"
 };
 
-// Chave do reCAPTCHA V3 do App Check (extraída do seu main.js)
-export const RECAPTCHA_SITE_KEY = '6LdT8ikuAAAAAD9gymlGt5UZG1pDvYg-IDXXrU2c';
+// NOVA CHAVE DO RECAPTCHA (que você me passou)
+export const RECAPTCHA_SITE_KEY = '6LcaATkuAAAAAMCwdNCgL-O1yN2dXcnmOV1BSHF1';
