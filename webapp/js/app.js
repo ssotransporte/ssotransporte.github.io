@@ -1,5 +1,5 @@
 // ============================================================
-// app.js (Com Correção do reCAPTCHA e Debug Token)
+// app.js (Caminhos corrigidos para o nó 'fleet' e App Check)
 // ============================================================
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getDatabase, ref, get, push, onValue } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
@@ -7,14 +7,11 @@ import { getAuth, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvide
 import { initializeAppCheck, ReCaptchaV3Provider } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app-check.js";
 import { firebaseConfig, RECAPTCHA_SITE_KEY } from './firebase-config.js';
 
-// 1. Inicializa o App
 const app = initializeApp(firebaseConfig);
 
-// 2. Inicializa o App Check COM MODO DEBUG ATIVADO
+// Inicializa o App Check (Mantenha o debug token ativado durante testes)
 try {
-    // ⚠️ ISSO FORÇA O FIREBASE A ACEITAR AS REQUISIÇÕES PARA TESTE
     self.FIREBASE_APPCHECK_DEBUG_TOKEN = true; 
-    
     initializeAppCheck(app, {
         provider: new ReCaptchaV3Provider(RECAPTCHA_SITE_KEY),
         isTokenAutoRefreshEnabled: true
@@ -27,13 +24,11 @@ try {
 const db = getDatabase(app);
 const auth = getAuth(app);
 
-// ============ ESTADO GLOBAL ============
 let currentUser = null;
 let currentVehicleId = 'all';
 let vehicles = [];
 const records = { abastecimentos: [], checklists: [], percursos: [], servicos: [] };
 
-// ============ UI / DOM ============
 const loginScreen = document.getElementById('login-screen');
 const appScreen = document.getElementById('app-screen');
 const loginForm = document.getElementById('login-form');
@@ -42,7 +37,6 @@ const loginError = document.getElementById('login-error');
 // ============ AUTENTICAÇÃO ============
 onAuthStateChanged(auth, (user) => {
     if (user) {
-        console.log("✅ [AUTH] Usuário logado:", user.email);
         currentUser = user;
         loginScreen.classList.add('hidden');
         appScreen.classList.remove('hidden');
@@ -51,10 +45,8 @@ onAuthStateChanged(auth, (user) => {
         if (userInfo) {
             userInfo.innerHTML = `<strong>${user.displayName || 'Usuário'}</strong><p>${user.email}</p>`;
         }
-
         iniciarApp();
     } else {
-        console.log("⚠️ [AUTH] Usuário deslogado.");
         loginScreen.classList.remove('hidden');
         appScreen.classList.add('hidden');
     }
@@ -111,29 +103,20 @@ function iniciarApp() {
     carregarRegistros();
 }
 
-// ============ VEÍCULOS ============
+// ============ VEÍCULOS (Puxando de fleet/veiculos) ============
 function carregarVeiculos() {
-    console.log("🔍 [DB] Buscando veículos no nó: /vehicles");
-    const vRef = ref(db, 'vehicles');
+    console.log("🔍 [DB] Buscando veículos no nó: /fleet/veiculos");
+    // CORREÇÃO: Agora puxa da subpasta 'veiculos' dentro de 'fleet'
+    const vRef = ref(db, 'fleet/veiculos');
     
     onValue(vRef, (snap) => {
         const data = snap.val();
-        console.log("📦 [DB] Resposta de /vehicles:", data);
+        console.log("📦 [DB] Resposta de fleet/veiculos:", data);
         
         if (!data) {
-            console.warn("⚠️ [DB] O nó /vehicles está vazio ou não existe no Firebase.");
-            console.log("🔍 [DB] Tentando fallback no nó: /veiculos");
-            get(ref(db, 'veiculos')).then(snap2 => {
-                if (snap2.exists()) {
-                    console.log("✅ [DB] Encontrado dados em /veiculos!");
-                    processarVeiculos(snap2.val());
-                } else {
-                    console.error("❌ [DB] /veiculos também está vazio.");
-                }
-            });
+            console.warn("⚠️ [DB] O nó /fleet/veiculos está vazio.");
             return;
         }
-        
         processarVeiculos(data);
     }, (error) => {
         console.error("❌ [DB] ERRO DE PERMISSÃO ao ler veículos:", error);
@@ -155,13 +138,14 @@ function processarVeiculos(data) {
     renderLeituras();
 }
 
-// ============ REGISTROS ============
+// ============ REGISTROS (Puxando de fleet/...) ============
 function carregarRegistros() {
+    // CORREÇÃO: Nomes exatos conforme o print do banco de dados
     const mapNos = {
-        abastecimentos: 'abastecimentos',
-        checklists: 'checklists',
-        servicos: 'servicos',
-        percursos: 'fleetTrips' 
+        abastecimentos: 'fleet/abastecimentos',
+        checklists: 'fleet/checklist',     // No banco está no singular
+        servicos: 'fleet/servicos',
+        percursos: 'fleet/percursos'       // No banco está como 'percursos'
     };
 
     Object.entries(mapNos).forEach(([tipo, no]) => {
@@ -177,9 +161,10 @@ function carregarRegistros() {
             records[tipo] = Object.entries(data || {}).map(([id, r]) => ({
                 id,
                 _type: tipo,
+                // Tenta achar o ID do veículo em várias nomenclaturas
                 vehicleId: r.vehicleId || r.veiculoId || r.veiculo || r.vehicle_id || r.placa || r.idVeiculo || '',
                 date: r.date || r.data || r.timestamp || r.createdAt || null,
-                time: r.time || '',
+                time: r.time || r.hora || '',
                 raw: r
             }));
             renderAllLists();
@@ -435,23 +420,24 @@ function setupAddModal() {
             createdBy: currentUser.uid,
             createdByName: currentUser.displayName || currentUser.email
         };
+        
+        // CORREÇÃO: Salvando nos caminhos exatos do banco
         let targetNode = '';
-
         if (currentActionType === 'percurso') {
-            targetNode = 'fleetTrips';
+            targetNode = 'fleet/percursos';
             payload.origem = document.getElementById('f-origem').value;
             payload.destino = document.getElementById('f-destino').value;
             payload.km = document.getElementById('f-km').value;
         } else if (currentActionType === 'abastecimento') {
-            targetNode = 'abastecimentos';
+            targetNode = 'fleet/abastecimentos';
             payload.litros = document.getElementById('f-litros').value;
             payload.valor = document.getElementById('f-valor').value;
         } else if (currentActionType === 'servico') {
-            targetNode = 'servicos';
+            targetNode = 'fleet/servicos';
             payload.descricao = document.getElementById('f-desc').value;
             payload.valor = document.getElementById('f-valor').value;
         } else if (currentActionType === 'checklist') {
-            targetNode = 'checklists';
+            targetNode = 'fleet/checklist'; // Singular
             payload.status = document.getElementById('f-status').value;
             payload.obs = document.getElementById('f-obs').value;
         }
@@ -501,13 +487,5 @@ function setupConfiguracoes() {
                 btnPass.textContent = 'Atualizar Senha';
                 btnPass.disabled = false;
             });
-    });
-
-    document.getElementById('btn-debug-db')?.addEventListener('click', () => {
-        get(ref(db, 'vehicles')).then(snap => {
-            get(ref(db, 'fleetTrips')).then(snap2 => {
-                alert("VEÍCULOS NO BANCO:\n" + JSON.stringify(snap.val(), null, 2) + "\n\nVIAGENS NO BANCO:\n" + JSON.stringify(snap2.val(), null, 2));
-            });
-        });
     });
 }
