@@ -1,9 +1,10 @@
 'use strict';
 
-// Mapeamento exato dos nós do seu SSOT
+// ============ NOSSOS "CHUTES" DE NOMES ============
+// Se os dados não aparecerem, o console vai nos dizer o nome correto.
 const NODES = {
   vehicles: 'vehicles',
-  trips: 'fleetTrips',          // O site principal usa este nó para viagens/percursos
+  trips: 'fleetTrips',
   abastecimentos: 'abastecimentos',
   checklists: 'checklists',
   servicos: 'servicos'
@@ -18,15 +19,11 @@ const listeners = [];
 
 window.initApp = function (user) {
   currentUser = user;
+  console.log("👤 [LOGIN] Usuário logado:", user.email);
 
-  // Preenche a aba de Configurações
   const userInfo = document.getElementById('config-user-info');
   if (userInfo) {
-    userInfo.innerHTML = `
-      <strong>${user.displayName || 'Usuário'}</strong>
-      <p>${user.email}</p>
-      <p>ID: ${user.uid}</p>
-    `;
+    userInfo.innerHTML = `<strong>${user.displayName || 'Usuário'}</strong><p>${user.email}</p>`;
   }
 
   const saved = sessionStorage.getItem(STORAGE_KEY);
@@ -35,21 +32,20 @@ window.initApp = function (user) {
   setupNavegacao();
   setupActionSheet();
   setupAddModal();
-  setupConfiguracoes();
 
-  // Monitorar status de conexão
-  const isOnline = db.ref('.info/connected');
-  isOnline.on('value', (snap) => {
-    const statusEl = document.getElementById('connection-status');
-    if (statusEl) {
-      if (snap.val() === true) {
-        statusEl.textContent = 'Online';
-        statusEl.className = 'status-badge online';
-      } else {
-        statusEl.textContent = 'Offline';
-        statusEl.className = 'status-badge offline';
-      }
-    }
+  // ---- DIAGNÓSTICO INICIAL ----
+  console.log("🔍 [DIAGNÓSTICO] Buscando dados no Firebase...");
+  
+  db.ref('.info/connected').on('value', (snap) => {
+    console.log("🌐 [DIAGNÓSTICO] Conexão com Firebase:", snap.val() ? "ONLINE" : "OFFLINE");
+  });
+
+  // Vamos testar a leitura da raiz para ver os nomes das tabelas
+  db.ref('/').once('value').then(rootSnap => {
+    console.log("📦 [DIAGNÓSTICO] Tabelas encontradas na RAIZ do banco:", Object.keys(rootSnap.val() || {}));
+  }).catch(err => {
+    console.error("❌ [DIAGNÓSTICO] ERRO AO LER A RAIZ (Provável problema nas Regras de Segurança):", err);
+    alert("Erro de permissão no Firebase. Verifique as regras.");
   });
 
   carregarVeiculos();
@@ -58,9 +54,19 @@ window.initApp = function (user) {
 
 // ============ VEÍCULOS ============
 function carregarVeiculos() {
+  console.log(`🔍 [DIAGNÓSTICO] Tentando ler veículos na tabela: "${NODES.vehicles}"...`);
   const ref = db.ref(NODES.vehicles);
+  
   const cb = ref.on('value', snap => {
-    const data = snap.val() || {};
+    const data = snap.val();
+    console.log(`✅ [DIAGNÓSTICO] Resposta de "${NODES.vehicles}":`, data);
+    
+    if (!data) {
+      console.warn(`⚠️ A tabela "${NODES.vehicles}" está vazia ou não existe.`);
+      renderLeituras();
+      return;
+    }
+
     vehicles = Object.entries(data).map(([id, v]) => ({
       id,
       placa: v.placa || v.plate || id,
@@ -72,7 +78,10 @@ function carregarVeiculos() {
     vehicles.sort((a, b) => String(a.placa).localeCompare(String(b.placa), 'pt-BR'));
     renderVehicleBar();
     renderLeituras(); 
+  }, err => {
+    console.error(`❌ [DIAGNÓSTICO] ERRO ao ler "${NODES.vehicles}":`, err.message);
   });
+  
   listeners.push({ ref, cb });
 }
 
@@ -111,17 +120,28 @@ const TIPOS = ['abastecimentos', 'checklists', 'percursos', 'servicos'];
 function carregarRegistros() {
   TIPOS.forEach(tipo => {
     const nodeName = tipo === 'percursos' ? NODES.trips : NODES[tipo];
+    console.log(`🔍 [DIAGNÓSTICO] Tentando ler "${tipo}" na tabela: "${nodeName}"...`);
+    
     const ref = db.ref(nodeName);
     const cb = ref.on('value', snap => {
-      const data = snap.val() || {};
-      records[tipo] = Object.entries(data).map(([id, r]) => ({
+      const data = snap.val();
+      
+      if (data) {
+         console.log(`✅ [DIAGNÓSTICO] Resposta de "${nodeName}":`, data);
+      } else {
+         console.warn(`⚠️ A tabela "${nodeName}" está vazia ou não existe.`);
+      }
+
+      records[tipo] = Object.entries(data || {}).map(([id, r]) => ({
         id,
         _type: tipo,
-        vehicleId: r.vehicleId || r.veiculoId || r.veiculo || r.vehicle_id || '',
+        vehicleId: r.vehicleId || r.veiculoId || r.veiculo || r.vehicle_id || '', // Procura em várias opções
         date: r.date || r.data || r.timestamp || r.createdAt || null,
         raw: r
       }));
       renderAllLists();
+    }, err => {
+      console.error(`❌ [DIAGNÓSTICO] ERRO ao ler "${nodeName}":`, err.message);
     });
   });
 }
@@ -132,7 +152,6 @@ function getFilteredRecords(tipo) {
   if (currentVehicleId !== 'all') {
     list = list.filter(r => String(r.vehicleId) === String(currentVehicleId));
   }
-  // Ordena do mais recente para o mais antigo
   list.sort((a, b) => toMs(b.date) - toMs(a.date));
   return list;
 }
@@ -162,7 +181,7 @@ function renderLeituras() {
   if (!container) return;
 
   if (!vehicles.length) {
-    container.innerHTML = '<p class="empty-msg">Nenhum veículo cadastrado no sistema.</p>';
+    container.innerHTML = '<p class="empty-msg">Nenhum veículo cadastrado.</p>';
     return;
   }
 
@@ -199,6 +218,11 @@ function renderRecordCard(r) {
     detail = `Status: ${d.status || 'N/A'}`;
   }
 
+  // Se achar os dados mas o ID não bater, avisa no card para facilitar o debug
+  if (!vehicleTxt || vehicleTxt.includes("não informado")) {
+      detail += ` (ID do veículo no banco: ${r.vehicleId})`;
+  }
+
   return `
     <div class="list-item">
       <div class="item-header">
@@ -230,20 +254,6 @@ function setupNavegacao() {
       if (panel) panel.classList.add('active');
     });
   });
-
-  // Botão de Refresh no Header
-  document.getElementById('refresh-data-btn').addEventListener('click', (e) => {
-    const btn = e.currentTarget;
-    btn.classList.add('spinning');
-    document.getElementById('global-loading').classList.remove('hidden');
-    
-    // O Firebase já atualiza automaticamente por conta do .on('value'),
-    // mas forçamos um re-render para dar feedback visual ao usuário
-    setTimeout(() => {
-      renderAllLists();
-      btn.classList.remove('spinning');
-    }, 800);
-  });
 }
 
 // ============ BOTTOM SHEET E ADIÇÃO ============
@@ -272,7 +282,7 @@ let currentActionType = '';
 
 function abrirFormulario(action) {
   if (currentVehicleId === 'all') {
-    alert('Atenção: Selecione um veículo específico na barra acima antes de adicionar.');
+    alert('Atenção: Selecione um veículo na barra acima antes de adicionar.');
     return;
   }
 
@@ -335,7 +345,8 @@ function setupAddModal() {
     btn.disabled = true;
 
     const timestamp = Date.now();
-    // Payload PADRÃO que o site principal do SSOT vai entender perfeitamente
+    
+    // Payload Base
     let payload = { 
       vehicleId: currentVehicleId, 
       date: timestamp, 
@@ -349,7 +360,7 @@ function setupAddModal() {
       payload.origem = document.getElementById('f-origem').value;
       payload.destino = document.getElementById('f-destino').value;
       payload.km = document.getElementById('f-km').value;
-      payload.status = 'concluida'; // Para aparecer bonitinho no SSOT
+      payload.status = 'concluida';
     } else if (currentActionType === 'abastecimento') {
       targetNode = NODES.abastecimentos;
       payload.litros = document.getElementById('f-litros').value;
@@ -365,14 +376,17 @@ function setupAddModal() {
       payload.obs = document.getElementById('f-obs').value;
     }
 
-    // Envia pro Firebase
+    console.log(`📤 [DIAGNÓSTICO] Tentando salvar em "${targetNode}":`, payload);
+
     db.ref(targetNode).push(payload)
       .then(() => {
         close();
         form.reset();
+        alert("Salvo com sucesso!");
       })
       .catch(err => {
-        alert('Erro ao salvar no banco: ' + err.message);
+        console.error(`❌ [DIAGNÓSTICO] ERRO ao salvar em "${targetNode}":`, err);
+        alert('Erro ao salvar: ' + err.message);
       })
       .finally(() => {
         btn.textContent = 'Salvar';
@@ -381,63 +395,7 @@ function setupAddModal() {
   });
 }
 
-// ============ CONFIGURAÇÕES ============
-function setupConfiguracoes() {
-  const btnPass = document.getElementById('btn-change-password');
-  const msgEl = document.getElementById('password-msg');
-  const inputPass = document.getElementById('new-password');
-
-  if (btnPass) {
-    btnPass.addEventListener('click', () => {
-      const newPass = inputPass.value;
-      if (newPass.length < 6) {
-        msgEl.textContent = 'A senha deve ter no mínimo 6 caracteres.';
-        msgEl.style.color = '#ef4444';
-        return;
-      }
-
-      btnPass.textContent = 'Atualizando...';
-      btnPass.disabled = true;
-
-      currentUser.updatePassword(newPass)
-        .then(() => {
-          msgEl.textContent = 'Senha atualizada com sucesso!';
-          msgEl.style.color = '#22c55e';
-          inputPass.value = '';
-        })
-        .catch((error) => {
-          msgEl.textContent = 'Erro: ' + (error.code === 'auth/requires-recent-login' ? 'Faça login novamente para alterar.' : error.message);
-          msgEl.style.color = '#ef4444';
-        })
-        .finally(() => {
-          btnPass.textContent = 'Atualizar Senha';
-          btnPass.disabled = false;
-        });
-    });
-  }
-}
-
-// ============ UTILS ============
-function toMs(v) {
-  if (!v) return 0;
-  if (typeof v === 'number') return v;
-  const t = new Date(v).getTime();
-  return isNaN(t) ? 0 : t;
-}
-
-function formatDateTime(v) {
-  const t = toMs(v);
-  if (!t) return '—';
-  const d = new Date(t);
-  const pad = n => String(n).padStart(2, '0');
-  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function formatCurrency(val) {
-  if (!val) return '0,00';
-  return parseFloat(val).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-window.addEventListener('beforeunload', () => {
-  listeners.forEach(l => { try { l.ref.off('value', l.cb); } catch (e) {} });
-});
+// Utils omitidos para focar no diagnóstico (mantenha as funções anteriores)
+function toMs(v) { if (!v) return 0; if (typeof v === 'number') return v; const t = new Date(v).getTime(); return isNaN(t) ? 0 : t; }
+function formatDateTime(v) { const t = toMs(v); if (!t) return '—'; const d = new Date(t); const pad = n => String(n).padStart(2, '0'); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+function formatCurrency(val) { if (!val) return '0,00'; return parseFloat(val).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
