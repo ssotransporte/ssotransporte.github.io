@@ -458,3 +458,12 @@ function formatCurrency(val) {
 window.addEventListener('beforeunload', () => {
   listeners.forEach(l => { try { l.ref.off('value', l.cb); } catch (e) {} });
 });
+document.getElementById('btn-debug-db')?.addEventListener('click', () => {
+    db.ref('vehicles').once('value').then(snap => {
+        const v = snap.val();
+        db.ref('fleetTrips').once('value').then(snap2 => {
+            const t = snap2.val();
+            alert("VEÍCULOS NO BANCO:\n" + JSON.stringify(v, null, 2) + "\n\nVIAGENS NO BANCO:\n" + JSON.stringify(t, null, 2));
+        });
+    });
+});
