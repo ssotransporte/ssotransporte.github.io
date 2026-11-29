@@ -9,13 +9,8 @@
   <link rel="icon" href="favicon.ico">
   <link rel="stylesheet" href="css/app.css">
   
-  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
-  
-  <script src="js/firebase-config.js"></script>
-  <script src="js/auth.js"></script>
-  <script src="js/app.js" defer></script>
+  <!-- O script app.js agora será um módulo que importa o Firebase -->
+  <script type="module" src="js/app.js"></script>
 </head>
 <body>
 
@@ -64,44 +59,33 @@
     <div id="vehicle-bar" class="vehicle-bar"></div>
 
     <main class="main-content">
-
-      <!-- Loading Global -->
       <div id="global-loading" class="loading-container hidden">
         <div class="spinner"></div>
         <p>Sincronizando dados...</p>
       </div>
 
-      <!-- Histórico -->
       <section id="tab-historico" class="tab-panel active">
         <div class="list-container" id="list-historico"></div>
       </section>
 
-      <!-- Checklist -->
       <section id="tab-checklist" class="tab-panel">
         <div class="list-container" id="list-checklist"></div>
       </section>
 
-      <!-- Abastecimentos -->
       <section id="tab-abastecimentos" class="tab-panel">
         <div class="list-container" id="list-abastecimentos"></div>
       </section>
 
-      <!-- Leituras (Veículos) -->
       <section id="tab-leituras" class="tab-panel">
         <div class="list-container" id="list-leituras"></div>
       </section>
 
-      <!-- Configurações (Melhorada) -->
       <section id="tab-configuracoes" class="tab-panel">
         <div class="settings-container">
-          
           <div class="settings-card">
             <h3>Meu Perfil</h3>
-            <div class="profile-info" id="config-user-info">
-              <!-- Preenchido via JS -->
-            </div>
+            <div class="profile-info" id="config-user-info"></div>
           </div>
-
           <div class="settings-card">
             <h3>Alterar Senha</h3>
             <div class="form-group">
@@ -110,23 +94,19 @@
             <button id="btn-change-password" class="btn-primary" style="margin-top:10px;">Atualizar Senha</button>
             <p id="password-msg" class="msg-text"></p>
           </div>
-
           <div class="settings-card">
             <h3>Status do Sistema</h3>
             <div class="status-row">
               <span>Conexão:</span>
               <span id="connection-status" class="status-badge online">Online</span>
             </div>
-            <div class="status-row">
-              <span>Versão do App:</span>
-              <span>v1.5.0</span>
-            </div>
           </div>
-<button id="btn-debug-db" class="btn-secondary" style="width: 100%; margin-top: 10px; color: #ef4444; border: 1px solid #ef4444;">Diagnóstico do Banco de Dados</button>
           <button id="config-logout" class="btn-secondary" style="width: 100%; margin-top: 20px;">Sair da conta</button>
+          
+          <!-- Botão de Diagnóstico (Opcional) -->
+          <button id="btn-debug-db" class="btn-secondary" style="width: 100%; margin-top: 10px; color: #ef4444; border: 1px solid #ef4444;">Diagnóstico do Banco de Dados</button>
         </div>
       </section>
-
     </main>
 
     <nav class="bottom-nav">
@@ -154,7 +134,6 @@
       </button>
     </nav>
 
-    <!-- Bottom Sheet -->
     <div id="action-sheet" class="action-sheet hidden">
       <div class="action-sheet-overlay"></div>
       <div class="action-sheet-panel">
@@ -169,7 +148,6 @@
       </div>
     </div>
 
-    <!-- Modal de Adição -->
     <div id="add-modal" class="modal hidden">
       <div class="modal-content">
         <div class="modal-header">
@@ -185,7 +163,6 @@
         </form>
       </div>
     </div>
-
   </div>
 </body>
 </html>
