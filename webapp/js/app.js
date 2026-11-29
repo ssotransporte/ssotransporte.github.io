@@ -1,24 +1,29 @@
 // ============================================================
-// app.js (Modular Firebase + App Check)
+// app.js (Diagnóstico e Correção Definitiva)
 // ============================================================
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getDatabase, ref, get, push, onValue, query, orderByChild } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
-import { getAuth, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import { getDatabase, ref, get, push, onValue } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+import { getAuth, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, signOut, updatePassword } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { initializeAppCheck, ReCaptchaV3Provider } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app-check.js";
 import { firebaseConfig, RECAPTCHA_SITE_KEY } from './firebase-config.js';
 
 // 1. Inicializa o App
 const app = initializeApp(firebaseConfig);
 
-// 2. Inicializa o App Check (O Segredo para os dados aparecerem!)
+// 2. Inicializa o App Check
 try {
+    // Se estiver rodando no computador (localhost), força o modo debug
+    if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+        self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+    }
+    
     initializeAppCheck(app, {
         provider: new ReCaptchaV3Provider(RECAPTCHA_SITE_KEY),
         isTokenAutoRefreshEnabled: true
     });
-    console.log("App Check inicializado com sucesso.");
+    console.log("✅ [APP] App Check inicializado com sucesso.");
 } catch (e) {
-    console.warn("App Check falhou:", e);
+    console.error("❌ [APP] App Check falhou:", e);
 }
 
 const db = getDatabase(app);
@@ -28,9 +33,7 @@ const auth = getAuth(app);
 let currentUser = null;
 let currentVehicleId = 'all';
 let vehicles = [];
-// Como o SSOT usa 'fleetTrips', mapeamos 'percursos' para ele
 const records = { abastecimentos: [], checklists: [], percursos: [], servicos: [] };
-const STORAGE_KEY = 'ssot_webapp_active_vehicle';
 
 // ============ UI / DOM ============
 const loginScreen = document.getElementById('login-screen');
@@ -41,11 +44,11 @@ const loginError = document.getElementById('login-error');
 // ============ AUTENTICAÇÃO ============
 onAuthStateChanged(auth, (user) => {
     if (user) {
+        console.log("✅ [AUTH] Usuário logado:", user.email);
         currentUser = user;
         loginScreen.classList.add('hidden');
         appScreen.classList.remove('hidden');
         
-        // Preenche aba de configurações
         const userInfo = document.getElementById('config-user-info');
         if (userInfo) {
             userInfo.innerHTML = `<strong>${user.displayName || 'Usuário'}</strong><p>${user.email}</p>`;
@@ -53,6 +56,7 @@ onAuthStateChanged(auth, (user) => {
 
         iniciarApp();
     } else {
+        console.log("⚠️ [AUTH] Usuário deslogado.");
         loginScreen.classList.remove('hidden');
         appScreen.classList.add('hidden');
     }
@@ -97,7 +101,6 @@ function iniciarApp() {
     setupAddModal();
     setupConfiguracoes();
     
-    // Monitorar status online/offline
     onValue(ref(db, '.info/connected'), (snap) => {
         const statusEl = document.getElementById('connection-status');
         if (statusEl) {
@@ -112,48 +115,82 @@ function iniciarApp() {
 
 // ============ VEÍCULOS ============
 function carregarVeiculos() {
-    const vRef = ref(db, 'vehicles'); // Nó do SSOT principal
+    console.log("🔍 [DB] Buscando veículos no nó: /vehicles");
+    const vRef = ref(db, 'vehicles');
+    
     onValue(vRef, (snap) => {
-        const data = snap.val() || {};
-        vehicles = Object.entries(data).map(([id, v]) => ({
-            id,
-            placa: v.placa || v.plate || id,
-            modelo: v.modelo || v.model || '',
-            marca: v.marca || '',
-            ano: v.ano || '',
-            km: v.km || v.odometro || v.kilometragem || '—'
-        }));
+        const data = snap.val();
+        console.log("📦 [DB] Resposta de /vehicles:", data);
         
-        vehicles.sort((a, b) => String(a.placa).localeCompare(String(b.placa)));
-        renderVehicleBar();
-        renderLeituras();
+        if (!data) {
+            console.warn("⚠️ [DB] O nó /vehicles está vazio ou não existe no Firebase.");
+            // Tenta o fallback caso o banco use português
+            console.log("🔍 [DB] Tentando fallback no nó: /veiculos");
+            get(ref(db, 'veiculos')).then(snap2 => {
+                if (snap2.exists()) {
+                    console.log("✅ [DB] Encontrado dados em /veiculos!");
+                    processarVeiculos(snap2.val());
+                } else {
+                    console.error("❌ [DB] /veiculos também está vazio.");
+                }
+            });
+            return;
+        }
+        
+        processarVeiculos(data);
     }, (error) => {
-        console.error("Erro ao ler veículos:", error);
+        console.error("❌ [DB] ERRO DE PERMISSÃO ao ler veículos:", error);
+        alert("O Firebase bloqueou a leitura dos veículos. Verifique as regras no console do Firebase.");
     });
+}
+
+function processarVeiculos(data) {
+    vehicles = Object.entries(data).map(([id, v]) => ({
+        id,
+        placa: v.placa || v.plate || id,
+        modelo: v.modelo || v.model || '',
+        marca: v.marca || '',
+        ano: v.ano || '',
+        km: v.km || v.odometro || v.kilometragem || '—'
+    }));
+    
+    vehicles.sort((a, b) => String(a.placa).localeCompare(String(b.placa)));
+    renderVehicleBar();
+    renderLeituras();
 }
 
 // ============ REGISTROS ============
 function carregarRegistros() {
-    // Mapeamento exato dos nós do seu SSOT
+    // Nomes dos nós exatamente como o seu fleet.js original usa
     const mapNos = {
         abastecimentos: 'abastecimentos',
         checklists: 'checklists',
         servicos: 'servicos',
-        percursos: 'fleetTrips' // No SSOT, viagens ficam em fleetTrips
+        percursos: 'fleetTrips' 
     };
 
     Object.entries(mapNos).forEach(([tipo, no]) => {
+        console.log(`🔍 [DB] Buscando registros de ${tipo} no nó: /${no}`);
         onValue(ref(db, no), (snap) => {
-            const data = snap.val() || {};
-            records[tipo] = Object.entries(data).map(([id, r]) => ({
+            const data = snap.val();
+            if (data) {
+                console.log(`📦 [DB] Resposta de /${no}:`, Object.keys(data).length, "registros.");
+            } else {
+                console.warn(`⚠️ [DB] O nó /${no} está vazio.`);
+            }
+
+            records[tipo] = Object.entries(data || {}).map(([id, r]) => ({
                 id,
                 _type: tipo,
-                vehicleId: r.vehicleId || r.veiculoId || r.veiculo || r.vehicle_id || r.placa || '',
+                // Tenta pegar o ID do veículo de todas as formas possíveis
+                vehicleId: r.vehicleId || r.veiculoId || r.veiculo || r.vehicle_id || r.placa || r.idVeiculo || '',
                 date: r.date || r.data || r.timestamp || r.createdAt || null,
-                time: r.time || '', // fleetTrips usa date e time separados
+                time: r.time || '',
                 raw: r
             }));
             renderAllLists();
+        }, (error) => {
+            console.error(`❌ [DB] ERRO DE PERMISSÃO ao ler /${no}:`, error);
         });
     });
 }
@@ -192,17 +229,17 @@ function getFilteredRecords(tipo) {
 
     if (currentVehicleId !== 'all') {
         const vAtual = vehicles.find(v => String(v.id) === String(currentVehicleId));
+        // Verifica se o ID salvo bate com o ID do Firebase OU com a Placa
         list = list.filter(r => 
             String(r.vehicleId) === String(currentVehicleId) || 
             (vAtual && String(r.vehicleId) === String(vAtual.placa))
         );
     }
     
-    // Ordena (juntando data e hora se existirem)
     list.sort((a, b) => {
-        const dateA = new Date(a.date + (a.time ? 'T'+a.time : '')).getTime() || 0;
-        const dateB = new Date(b.date + (b.time ? 'T'+b.time : '')).getTime() || 0;
-        return dateB - dateA;
+        const strA = (a.date || '') + (a.time ? 'T'+a.time : '');
+        const strB = (b.date || '') + (b.time ? 'T'+b.time : '');
+        return new Date(strB).getTime() - new Date(strA).getTime();
     });
     return list;
 }
@@ -390,10 +427,9 @@ function setupAddModal() {
         btn.textContent = 'Salvando...';
         btn.disabled = true;
 
-        // Separa data e hora (padrão fleetTrips do SSOT)
         const now = new Date();
-        const timestamp = now.toISOString().split('T')[0]; // YYYY-MM-DD
-        const hora = now.toTimeString().split(' ')[0].substring(0, 5); // HH:MM
+        const timestamp = now.toISOString().split('T')[0];
+        const hora = now.toTimeString().split(' ')[0].substring(0, 5);
 
         const vAtual = vehicles.find(v => String(v.id) === String(currentVehicleId));
         const placaAtual = vAtual ? vAtual.placa : '';
@@ -458,25 +494,22 @@ function setupConfiguracoes() {
         btnPass.textContent = 'Atualizando...';
         btnPass.disabled = true;
 
-        import("https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js").then(({ updatePassword }) => {
-            updatePassword(currentUser, newPass)
-                .then(() => {
-                    msgEl.textContent = 'Senha atualizada com sucesso!';
-                    msgEl.style.color = '#22c55e';
-                    inputPass.value = '';
-                })
-                .catch((error) => {
-                    msgEl.textContent = 'Erro: ' + error.message;
-                    msgEl.style.color = '#ef4444';
-                })
-                .finally(() => {
-                    btnPass.textContent = 'Atualizar Senha';
-                    btnPass.disabled = false;
-                });
-        });
+        updatePassword(currentUser, newPass)
+            .then(() => {
+                msgEl.textContent = 'Senha atualizada com sucesso!';
+                msgEl.style.color = '#22c55e';
+                inputPass.value = '';
+            })
+            .catch((error) => {
+                msgEl.textContent = 'Erro: ' + error.message;
+                msgEl.style.color = '#ef4444';
+            })
+            .finally(() => {
+                btnPass.textContent = 'Atualizar Senha';
+                btnPass.disabled = false;
+            });
     });
 
-    // Diagnóstico do Banco de Dados (Caso ainda queira testar)
     document.getElementById('btn-debug-db')?.addEventListener('click', () => {
         get(ref(db, 'vehicles')).then(snap => {
             get(ref(db, 'fleetTrips')).then(snap2 => {
