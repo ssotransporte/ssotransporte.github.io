@@ -1,17 +1,10 @@
 // ============================================================
-// SSOT - Lógica de Login
+// SSOT - Lógica de Login (com tratamento de erros)
 // ============================================================
-
 document.addEventListener('DOMContentLoaded', function () {
   
-  // Verifica se o Firebase foi inicializado corretamente
   if (typeof window.auth === 'undefined') {
-    console.error('[SSOT] auth não definido. Verifique js/firebase-config.js');
-    var errEl = document.getElementById('login-error');
-    if (errEl) {
-      errEl.textContent = 'Erro de configuração: Firebase não carregado.';
-      errEl.classList.remove('hidden');
-    }
+    console.error('[SSOT] auth não definido. Verifique firebase-config.js');
     return;
   }
 
@@ -19,10 +12,11 @@ document.addEventListener('DOMContentLoaded', function () {
   var appScreen   = document.getElementById('app-screen');
   var loginForm   = document.getElementById('login-form');
   var loginError  = document.getElementById('login-error');
+  var loginBtn    = document.getElementById('login-btn');
   var logoutBtn   = document.getElementById('logout-btn');
   var configLogout = document.getElementById('config-logout');
 
-  // Fica ouvindo o estado de login
+  // Monitorar estado de autenticação
   window.auth.onAuthStateChanged(function (user) {
     if (user) {
       loginScreen.classList.add('hidden');
@@ -31,34 +25,44 @@ document.addEventListener('DOMContentLoaded', function () {
     } else {
       loginScreen.classList.remove('hidden');
       appScreen.classList.add('hidden');
+      loginError.classList.add('hidden'); // Limpa erro ao sair
     }
   });
 
-  // Ação do botão de Login
+  // Ação de Login
   if (loginForm) {
     loginForm.addEventListener('submit', function (e) {
       e.preventDefault();
       var email = document.getElementById('login-email').value.trim();
       var password = document.getElementById('login-password').value;
+      
       loginError.classList.add('hidden');
+      loginBtn.textContent = 'Entrando...';
+      loginBtn.disabled = true;
 
       window.auth.signInWithEmailAndPassword(email, password)
         .catch(function (err) {
           var msg = 'Erro ao fazer login. Verifique seus dados.';
-          if (err.code === 'auth/user-not-found') msg = 'Usuário não encontrado.';
-          if (err.code === 'auth/wrong-password') msg = 'Senha incorreta.';
-          if (err.code === 'auth/invalid-credential') msg = 'E-mail ou senha incorretos.';
+          if (err.code === 'auth/user-not-found' || err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential') {
+            msg = 'E-mail ou senha incorretos.';
+          } else if (err.code === 'auth/invalid-email') {
+            msg = 'Formato de e-mail inválido.';
+          } else if (err.code === 'auth/too-many-requests') {
+            msg = 'Muitas tentativas. Tente novamente mais tarde.';
+          }
+          
           loginError.textContent = msg;
           loginError.classList.remove('hidden');
+        })
+        .finally(function() {
+          loginBtn.textContent = 'Entrar';
+          loginBtn.disabled = false;
         });
     });
   }
 
-  // Ação de Logout (no topo e nas configurações)
-  function logout() {
-    window.auth.signOut();
-  }
-  
+  // Ação de Logout
+  function logout() { window.auth.signOut(); }
   if (logoutBtn) logoutBtn.addEventListener('click', logout);
   if (configLogout) configLogout.addEventListener('click', logout);
 });
