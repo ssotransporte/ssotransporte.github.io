@@ -2,8 +2,10 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#0f172a">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2c3e50">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <title>SSO - Transporte</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="favicon.ico">
@@ -18,17 +20,17 @@
       <img src="favicon.ico" alt="SSOT" class="login-logo">
       <h1>SSO - Transporte</h1>
       <p class="login-sub">Acesse sua conta</p>
-      
-      <form id="login-form">
-        <input type="email" id="login-email" placeholder="E-mail" required autocomplete="username">
+
+      <form id="login-form" autocomplete="on">
+        <input type="email" id="login-email" placeholder="E-mail" required autocomplete="username" inputmode="email">
         <input type="password" id="login-password" placeholder="Senha" required autocomplete="current-password">
-        <button type="submit" class="btn-primary" id="login-btn">Entrar</button>
+        <button type="submit" class="btn btn-primary" id="login-btn">Entrar</button>
       </form>
 
       <div class="login-divider"><span>ou</span></div>
 
-      <button type="button" class="btn-google" id="google-login-btn">
-        <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" width="20" height="20" alt="Google">
+      <button type="button" class="btn btn-google" id="google-login-btn">
+        <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.5-4.1 7-10.2 7-17.6z"/><path fill="#FBBC05" d="M10.5 28.7c-.5-1.5-.8-3.1-.8-4.7s.3-3.2.8-4.7l-7.9-6.1C.9 16.4 0 20.100 0 24s.9 7.600 2.600 10.800l7.900-6.100z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.600-5.900c-2.100 1.400-4.900 2.300-8.300 2.300-6.300 0-11.600-4.100-13.500-9.800l-7.900 6.100C6.500 42.600 14.600 48 24 48z"/></svg>
         <span>Entrar com Google</span>
       </button>
 
@@ -41,111 +43,120 @@
 
     <header class="app-header">
       <div class="header-left">
-        <img src="favicon.ico" alt="SSOT" class="header-logo">
+        <img src="favicon.ico" alt="" class="header-logo">
         <span class="header-title">SSO - Transporte</span>
       </div>
-      <button id="logout-btn" class="icon-btn" title="Sair">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+      <button id="logout-btn" class="icon-btn" title="Sair" aria-label="Sair">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
       </button>
     </header>
 
-    <div id="vehicle-bar" class="vehicle-bar"></div>
+    <!-- Hero: seletor de veículo + resumo -->
+    <section class="hero">
+      <div class="hero-label">Veículo</div>
+      <div id="vehicle-bar" class="vehicle-bar"></div>
+      <div id="summary" class="summary"></div>
+    </section>
 
     <main class="main-content">
-      <div id="global-loading" class="loading-container hidden">
+      <div id="global-loading" class="loading-container">
         <div class="spinner"></div>
         <p>Sincronizando...</p>
       </div>
+      <div id="sync-error" class="alert-error hidden"></div>
 
       <section id="tab-historico" class="tab-panel active">
+        <div id="filter-chips" class="filter-chips"></div>
         <div class="list-container" id="list-historico"></div>
-      </section>
-
-      <section id="tab-checklist" class="tab-panel">
-        <div class="list-container" id="list-checklist"></div>
       </section>
 
       <section id="tab-abastecimentos" class="tab-panel">
         <div class="list-container" id="list-abastecimentos"></div>
       </section>
 
+      <section id="tab-checklist" class="tab-panel">
+        <div class="list-container" id="list-checklist"></div>
+      </section>
+
       <section id="tab-configuracoes" class="tab-panel">
         <div class="settings-container">
           <div class="settings-card">
-            <h3>Minha Conta</h3>
+            <h3>Minha conta</h3>
             <div id="config-user-info"></div>
           </div>
           <div class="settings-card">
-            <h3>Alterar Senha</h3>
-            <input type="password" id="new-password" class="form-control" placeholder="Nova senha" style="margin-bottom: 10px;">
-            <button id="btn-change-password" class="btn-primary" style="width: 100%;">Atualizar Senha</button>
+            <h3>Alterar senha</h3>
+            <input type="password" id="new-password" placeholder="Nova senha (mín. 6 caracteres)" autocomplete="new-password">
+            <button id="btn-change-password" class="btn btn-primary">Atualizar senha</button>
             <p id="password-msg" class="msg-text"></p>
           </div>
-          <button id="config-logout" class="btn-secondary" style="width: 100%; margin-top: 10px;">Sair da conta</button>
+          <button id="config-logout" class="btn btn-secondary">Sair da conta</button>
         </div>
       </section>
     </main>
 
     <nav class="bottom-nav">
       <button class="nav-item active" data-tab="historico">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
         <span>Início</span>
       </button>
       <button class="nav-item" data-tab="abastecimentos">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 22V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/><path d="M15 10h1a2 2 0 0 1 2 2v6a2 2 0 0 0 2 2h1"/><path d="M3 15h10"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 22V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/><path d="M15 10h1a2 2 0 0 1 2 2v6a2 2 0 0 0 2 2h1"/><path d="M3 15h12"/></svg>
         <span>Abastec.</span>
       </button>
-      
-      <!-- Botão Central (FAB) -->
+
       <div class="nav-fab-wrapper">
-        <button class="nav-fab" id="fab-add">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <button class="nav-fab" id="fab-add" aria-label="Adicionar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         </button>
-        <span class="nav-fab-label">Adicionar</span>
       </div>
 
       <button class="nav-item" data-tab="checklist">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
         <span>Checklist</span>
       </button>
       <button class="nav-item" data-tab="configuracoes">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         <span>Config.</span>
       </button>
     </nav>
 
-    <!-- Modal de Opções de Adição (Bottom Sheet) -->
+    <!-- Folha de ações -->
     <div id="action-sheet" class="action-sheet hidden">
       <div class="action-sheet-overlay"></div>
       <div class="action-sheet-panel">
+        <div class="sheet-grabber"></div>
         <div class="action-sheet-header">O que deseja registrar?</div>
         <div class="action-sheet-grid">
-          <button class="action-item" data-action="percurso">📍<span>Percurso</span></button>
-          <button class="action-item" data-action="abastecimento">⛽<span>Abastecimento</span></button>
-          <button class="action-item" data-action="checklist">✅<span>Checklist</span></button>
-          <button class="action-item" data-action="servico">🔧<span>Serviço</span></button>
+          <button class="action-item" data-action="abastecimento"><i class="ico ico-fuel">⛽</i><span>Abastecimento</span></button>
+          <button class="action-item" data-action="percurso"><i class="ico ico-route">📍</i><span>Percurso</span></button>
+          <button class="action-item" data-action="servico"><i class="ico ico-service">🔧</i><span>Serviço</span></button>
+          <button class="action-item" data-action="checklist"><i class="ico ico-check">✅</i><span>Checklist</span></button>
         </div>
-        <button class="action-cancel" id="action-cancel">Cancelar</button>
+        <button class="btn btn-secondary" id="action-cancel">Cancelar</button>
       </div>
     </div>
 
-    <!-- Modal Dinâmico (Adicionar / Editar) -->
+    <!-- Modal dinâmico -->
     <div id="dynamic-modal" class="modal hidden">
       <div class="modal-content">
+        <div class="sheet-grabber"></div>
         <div class="modal-header">
           <h3 id="modal-title">Título</h3>
-          <button class="modal-close" id="modal-close">&times;</button>
+          <button class="modal-close" id="modal-close" type="button" aria-label="Fechar">&times;</button>
         </div>
-        <form id="dynamic-form">
+        <form id="dynamic-form" autocomplete="off">
           <div class="modal-body" id="modal-fields"></div>
           <div class="modal-footer">
-            <button type="button" class="btn-secondary" id="modal-cancel">Cancelar</button>
-            <button type="submit" class="btn-primary" id="modal-save-btn">Salvar</button>
+            <button type="button" class="btn btn-danger hidden" id="modal-delete-btn">Excluir</button>
+            <button type="button" class="btn btn-secondary" id="modal-cancel">Cancelar</button>
+            <button type="submit" class="btn btn-primary" id="modal-save-btn">Salvar</button>
           </div>
         </form>
       </div>
     </div>
 
+    <div id="toast" class="toast hidden"></div>
   </div>
 </body>
 </html>
