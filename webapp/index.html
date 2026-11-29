@@ -8,8 +8,6 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="favicon.ico">
   <link rel="stylesheet" href="css/app.css">
-  
-  <!-- O script app.js agora será um módulo que importa o Firebase -->
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
@@ -18,8 +16,8 @@
   <div id="login-screen" class="screen">
     <div class="login-box">
       <img src="favicon.ico" alt="SSOT" class="login-logo">
-      <h1>SSOT</h1>
-      <p class="login-sub">Operações</p>
+      <h1>SSO - Transporte</h1>
+      <p class="login-sub">Acesse sua conta</p>
       
       <form id="login-form">
         <input type="email" id="login-email" placeholder="E-mail" required autocomplete="username">
@@ -46,14 +44,9 @@
         <img src="favicon.ico" alt="SSOT" class="header-logo">
         <span class="header-title">SSO - Transporte</span>
       </div>
-      <div class="header-right">
-        <button id="refresh-data-btn" class="icon-btn" title="Atualizar Dados">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-        </button>
-        <button id="logout-btn" class="icon-btn" title="Sair">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-        </button>
-      </div>
+      <button id="logout-btn" class="icon-btn" title="Sair">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+      </button>
     </header>
 
     <div id="vehicle-bar" class="vehicle-bar"></div>
@@ -61,7 +54,7 @@
     <main class="main-content">
       <div id="global-loading" class="loading-container hidden">
         <div class="spinner"></div>
-        <p>Sincronizando dados...</p>
+        <p>Sincronizando...</p>
       </div>
 
       <section id="tab-historico" class="tab-panel active">
@@ -76,57 +69,44 @@
         <div class="list-container" id="list-abastecimentos"></div>
       </section>
 
-      <section id="tab-leituras" class="tab-panel">
-        <div class="list-container" id="list-leituras"></div>
-      </section>
-
       <section id="tab-configuracoes" class="tab-panel">
         <div class="settings-container">
           <div class="settings-card">
-            <h3>Meu Perfil</h3>
-            <div class="profile-info" id="config-user-info"></div>
+            <h3>Minha Conta</h3>
+            <div id="config-user-info"></div>
           </div>
           <div class="settings-card">
             <h3>Alterar Senha</h3>
-            <div class="form-group">
-              <input type="password" id="new-password" class="form-control" placeholder="Nova senha">
-            </div>
-            <button id="btn-change-password" class="btn-primary" style="margin-top:10px;">Atualizar Senha</button>
+            <input type="password" id="new-password" class="form-control" placeholder="Nova senha" style="margin-bottom: 10px;">
+            <button id="btn-change-password" class="btn-primary" style="width: 100%;">Atualizar Senha</button>
             <p id="password-msg" class="msg-text"></p>
           </div>
-          <div class="settings-card">
-            <h3>Status do Sistema</h3>
-            <div class="status-row">
-              <span>Conexão:</span>
-              <span id="connection-status" class="status-badge online">Online</span>
-            </div>
-          </div>
-          <button id="config-logout" class="btn-secondary" style="width: 100%; margin-top: 20px;">Sair da conta</button>
-          
-          <!-- Botão de Diagnóstico (Opcional) -->
-          <button id="btn-debug-db" class="btn-secondary" style="width: 100%; margin-top: 10px; color: #ef4444; border: 1px solid #ef4444;">Diagnóstico do Banco de Dados</button>
+          <button id="config-logout" class="btn-secondary" style="width: 100%; margin-top: 10px;">Sair da conta</button>
         </div>
       </section>
     </main>
 
     <nav class="bottom-nav">
-      <button class="nav-item" data-tab="checklist">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-        <span>Checklist</span>
+      <button class="nav-item active" data-tab="historico">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+        <span>Início</span>
       </button>
-      <button class="nav-item" data-tab="leituras">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-        <span>Leituras</span>
-      </button>
-      <div class="nav-fab-wrapper">
-        <button class="nav-fab" id="fab-historico">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-        </button>
-        <span class="nav-fab-label">Histórico</span>
-      </div>
       <button class="nav-item" data-tab="abastecimentos">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 22V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/><path d="M15 10h1a2 2 0 0 1 2 2v6a2 2 0 0 0 2 2h1"/><path d="M3 15h10"/></svg>
         <span>Abastec.</span>
+      </button>
+      
+      <!-- Botão Central (FAB) -->
+      <div class="nav-fab-wrapper">
+        <button class="nav-fab" id="fab-add">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+        <span class="nav-fab-label">Adicionar</span>
+      </div>
+
+      <button class="nav-item" data-tab="checklist">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        <span>Checklist</span>
       </button>
       <button class="nav-item" data-tab="configuracoes">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -134,35 +114,38 @@
       </button>
     </nav>
 
+    <!-- Modal de Opções de Adição (Bottom Sheet) -->
     <div id="action-sheet" class="action-sheet hidden">
       <div class="action-sheet-overlay"></div>
       <div class="action-sheet-panel">
-        <div class="action-sheet-header">O que deseja adicionar?</div>
+        <div class="action-sheet-header">O que deseja registrar?</div>
         <div class="action-sheet-grid">
-          <button class="action-item" data-action="percurso"><span class="action-icon">📍</span><span>Percurso</span></button>
-          <button class="action-item" data-action="abastecimento"><span class="action-icon">⛽</span><span>Abastecimento</span></button>
-          <button class="action-item" data-action="checklist"><span class="action-icon">✅</span><span>Checklist</span></button>
-          <button class="action-item" data-action="servico"><span class="action-icon">🔧</span><span>Serviço</span></button>
+          <button class="action-item" data-action="percurso">📍<span>Percurso</span></button>
+          <button class="action-item" data-action="abastecimento">⛽<span>Abastecimento</span></button>
+          <button class="action-item" data-action="checklist">✅<span>Checklist</span></button>
+          <button class="action-item" data-action="servico">🔧<span>Serviço</span></button>
         </div>
         <button class="action-cancel" id="action-cancel">Cancelar</button>
       </div>
     </div>
 
-    <div id="add-modal" class="modal hidden">
+    <!-- Modal Dinâmico (Adicionar / Editar) -->
+    <div id="dynamic-modal" class="modal hidden">
       <div class="modal-content">
         <div class="modal-header">
-          <h3 id="add-modal-title">Adicionar</h3>
-          <button class="modal-close" id="add-modal-close">&times;</button>
+          <h3 id="modal-title">Título</h3>
+          <button class="modal-close" id="modal-close">&times;</button>
         </div>
-        <form id="add-form">
-          <div class="modal-body" id="add-form-fields"></div>
+        <form id="dynamic-form">
+          <div class="modal-body" id="modal-fields"></div>
           <div class="modal-footer">
-            <button type="button" class="btn-secondary" id="add-modal-cancel">Cancelar</button>
-            <button type="submit" class="btn-primary" id="add-submit-btn">Salvar</button>
+            <button type="button" class="btn-secondary" id="modal-cancel">Cancelar</button>
+            <button type="submit" class="btn-primary" id="modal-save-btn">Salvar</button>
           </div>
         </form>
       </div>
     </div>
+
   </div>
 </body>
 </html>
