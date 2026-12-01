@@ -1,5 +1,5 @@
 // ============================================================
-// SSOT Mobile - app.js  (v1.2)
+// SSOT Mobile - app.js  (v1.3)
 // ============================================================
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getDatabase, ref, onValue, update, get, query, orderByChild, equalTo } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
@@ -7,22 +7,16 @@ import {
     getAuth, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, getRedirectResult,
     GoogleAuthProvider, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-import { initializeAppCheck, ReCaptchaV3Provider } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app-check.js";
-import { firebaseConfig, RECAPTCHA_SITE_KEY } from './firebase-config.js';
+import * as cfg from './firebase-config.js';
 
-const app = initializeApp(firebaseConfig);
-
-// App Check: o token de DEBUG só é ativado em ambiente local.
-try {
-    if (['localhost', '127.0.0.1'].includes(location.hostname)) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
-    initializeAppCheck(app, { provider: new ReCaptchaV3Provider(RECAPTCHA_SITE_KEY), isTokenAutoRefreshEnabled: true });
-} catch (e) { console.error('[AppCheck]', e); }
+// Só o banco e o login são usados (sem App Check / reCAPTCHA).
+const app = initializeApp(cfg.firebaseConfig);
 
 const db = getDatabase(app);
 const auth = getAuth(app);
 
 // ============ CONSTANTES ============
-const APP_VERSION = '1.2';
+const APP_VERSION = '1.3';
 const SITE = 'https://ssotransporte.github.io/';
 const URL_REQUERIMENTO = SITE + 'requerimento.html';
 const PAGE = 40;   // itens por "página" (evita travar com listas grandes)
@@ -429,7 +423,7 @@ function onDbError(what) {
         console.error('[DB]', what, err);
         const denied = /permission|denied/i.test((err.message || '') + (err.code || ''));
         showSyncError(denied
-            ? `Sem permissão para ler "${what}". Verifique as regras do banco e o App Check (domínio no reCAPTCHA).`
+            ? `Sem permissão para ler "${what}". Verifique as regras do banco de dados.`
             : `Falha ao carregar "${what}": ${err.message}`);
     };
 }
@@ -486,7 +480,7 @@ function ensureVehicles() {
 function buildVehicleKeys() {
     vehKeys = new Map();
     vehicles.forEach(v => {
-        [v.placa, v.id, v.nome].forEach(k => {
+        [v.placa, v.id, v.nome, autoShortName(v), prefs.aliases[v.id]].forEach(k => {
             const a = alnum(k);
             if (a.length >= 3 && !vehKeys.has(a)) vehKeys.set(a, v.id);
         });
@@ -786,11 +780,37 @@ function wireOdometer(root = document.getElementById('modal-fields')) {
     upd();
 }
 
-function lastOdometer(vid) {
-    let max = 0;
-    records.percursos.forEach(r => { if (r.vid === vid) max = Math.max(max, num(cell(r, K_ODO_FIM))); });
-    records.abastecimentos.forEach(r => { if (r.vid === vid) max = Math.max(max, num(cell(r, ['odometro']))); });
-    return max;
+// Odômetro final da ÚLTIMA viagem (percurso) do veículo
+function lastTripOdometer(vid) {
+    const trips = records.percursos
+        .filter(r => r.vid === vid && num(cell(r, K_ODO_FIM)) > 0)
+        .sort((a, b) => (b.ts - a.ts) || (b._id - a._id));
+    return trips.length ? num(cell(trips[0], K_ODO_FIM)) : 0;
+}
+
+// Pergunta se quer usar o odômetro final da última viagem como odômetro inicial
+function askUseLastOdometer(root, vid) {
+    root.querySelector('.odo-ask')?.remove();
+    const ini = root.querySelector('[data-role="odoIni"]');
+    if (!ini || ini.value !== '') return;
+    const last = vid ? lastTripOdometer(vid) : 0;
+    if (!last) return;
+    const box = document.createElement('div');
+    box.className = 'form-group odo-ask';
+    box.innerHTML = `
+        <div class="odo-ask-text">Usar o odômetro final da última viagem (<strong>${esc(dec(last, 1))} km</strong>) como odômetro inicial?</div>
+        <div class="odo-ask-btns">
+            <button type="button" class="btn btn-primary" data-odo="yes">Sim, usar</button>
+            <button type="button" class="btn btn-secondary" data-odo="no">Não, digitar</button>
+        </div>`;
+    ini.closest('.form-group').before(box);
+    box.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-odo]');
+        if (!b) return;
+        if (b.dataset.odo === 'yes') { ini.value = String(last); ini.dispatchEvent(new Event('input')); }
+        else ini.focus();
+        box.remove();
+    });
 }
 
 function abrirAdicao(tipo) {
@@ -809,20 +829,11 @@ function abrirAdicao(tipo) {
 
     if (tipo === 'percursos') {
         wireOdometer();
-        // sugere o odômetro inicial = último odômetro conhecido do veículo
         const root = $('modal-fields');
-        const ini = root.querySelector('[data-role="odoIni"]');
         const sel = root.querySelector('select[data-field="2"]');
-        const suggest = () => {
-            if (!ini || ini.dataset.touched) return;
-            const v = vehicleFromValue(sel.value);
-            const last = v ? lastOdometer(v.id) : 0;
-            ini.value = last ? String(last) : '';
-            ini.dispatchEvent(new Event('input'));
-            delete ini.dataset.touched;
-        };
-        sel?.addEventListener('change', suggest);
-        suggest();
+        const ask = () => askUseLastOdometer(root, vehicleFromValue(sel?.value)?.id);
+        sel?.addEventListener('change', ask);   // trocou de veículo: pergunta de novo
+        ask();
     }
     $('dynamic-modal').classList.remove('hidden');
 }
