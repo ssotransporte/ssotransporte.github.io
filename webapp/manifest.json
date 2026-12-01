@@ -4,8 +4,8 @@
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#2c3e50",
-  "theme_color": "#2c3e50",
+  "background_color": "#33b97f",
+  "theme_color": "#33b97f",
   "orientation": "portrait",
   "icons": [
     { "src": "favicon.ico", "sizes": "any", "type": "image/x-icon" }
