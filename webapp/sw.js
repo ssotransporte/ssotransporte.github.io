@@ -1,4 +1,5 @@
-const CACHE = 'ssot-app-v4';
+// SSOT Mobile - Service Worker (rede primeiro, cache como reserva)
+const CACHE = 'ssot-app-v3';
 const ASSETS = [
   './', 'index.html', 'css/app.css', 'js/app.js', 'js/firebase-config.js', 'manifest.json', 'favicon.ico'
 ];
@@ -20,6 +21,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  // Só arquivos do próprio site; Firebase/Google passam direto
   if (url.origin !== location.origin) return;
 
   e.respondWith(

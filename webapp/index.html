@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#10b981">
+  <meta name="theme-color" content="#2c3e50">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <title>SSO - Transporte</title>
@@ -24,7 +24,7 @@
     <div class="login-box">
       <img src="favicon.ico" alt="SSOT" class="login-logo">
       <h1>SSO - Transporte</h1>
-      <p class="login-sub">Acesso restrito à gestão</p>
+      <p class="login-sub">Acesse sua conta</p>
 
       <form id="login-form" autocomplete="on">
         <input type="email" id="login-email" placeholder="E-mail" required autocomplete="username" inputmode="email">
@@ -59,16 +59,11 @@
       </button>
     </header>
 
-    <!-- Hero: Apenas um seletor de veículo -->
+    <!-- Hero: seletor de veículo + resumo -->
     <section class="hero">
-      <div class="hero-label">Veículo Atual</div>
-      <button class="current-vehicle-btn" id="current-vehicle-btn">
-        <div class="cv-info">
-          <span class="cv-name" id="cv-name">Todos</span>
-          <span class="cv-plate" id="cv-plate">Frota</span>
-        </div>
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
-      </button>
+      <div class="hero-label">Veículo</div>
+      <div id="vehicle-bar" class="vehicle-bar"></div>
+      <div id="summary" class="summary"></div>
     </section>
 
     <main class="main-content">
@@ -79,6 +74,7 @@
       <div id="sync-error" class="alert-error hidden"></div>
 
       <section id="tab-historico" class="tab-panel active">
+        <div id="filter-chips" class="filter-chips"></div>
         <div class="list-container" id="list-historico"></div>
       </section>
 
@@ -102,46 +98,29 @@
             </div>
           </div>
 
-          <!-- Configurações de Equipe (Apenas Admin/Setor) -->
-          <div class="settings-card hidden" id="team-settings-card">
-            <h3><i class="cfg-ico" data-icon="info"></i> Configurações de Equipe</h3>
-            <p class="hint" style="margin-bottom: 12px;">Você tem acesso de gestor. Gerencie equipes e acessos no site principal.</p>
-            <a href="https://ssotransporte.github.io/" target="_blank" class="btn btn-primary" style="text-decoration: none; display: flex; justify-content: center; align-items: center;">Acessar Painel de Controle</a>
-          </div>
-
-          <div class="settings-card">
-            <h3><i class="cfg-ico" data-icon="palette"></i> Tela Inicial</h3>
-            <label class="field-label">O que mostrar no Início?</label>
-            <label class="switch-row">
-              <span><strong>Abastecimentos</strong></span>
-              <input type="checkbox" id="cfg-show-abast" class="switch">
-            </label>
-            <label class="switch-row">
-              <span><strong>Percursos</strong></span>
-              <input type="checkbox" id="cfg-show-perc" class="switch">
-            </label>
-            <label class="switch-row">
-              <span><strong>Serviços</strong></span>
-              <input type="checkbox" id="cfg-show-serv" class="switch">
-            </label>
-            <label class="switch-row">
-              <span><strong>Checklists</strong></span>
-              <input type="checkbox" id="cfg-show-check" class="switch">
-            </label>
-          </div>
-
           <div class="settings-card">
             <h3><i class="cfg-ico" data-icon="palette"></i> Aparência</h3>
             <label class="field-label" for="cfg-theme">Tema</label>
             <select id="cfg-theme">
               <option value="light">Claro</option>
               <option value="dark">Escuro</option>
-              <option value="auto">Automático</option>
+              <option value="auto">Automático (do aparelho)</option>
             </select>
             <label class="switch-row">
-              <span><strong>Lista compacta</strong></span>
+              <span><strong>Lista compacta</strong><small>Cartões menores para ver mais registros</small></span>
               <input type="checkbox" id="cfg-compact" class="switch">
             </label>
+            <label class="switch-row">
+              <span><strong>Mostrar resumo no topo</strong><small>Gasto total, litros, consumo e registros</small></span>
+              <input type="checkbox" id="cfg-summary" class="switch">
+            </label>
+          </div>
+
+          <div class="settings-card">
+            <h3><i class="cfg-ico" data-icon="car"></i> Veículo</h3>
+            <label class="field-label" for="cfg-vehicle">Veículo ao abrir o app</label>
+            <select id="cfg-vehicle"></select>
+            <small class="hint">As preferências ficam salvas neste aparelho.</small>
           </div>
 
           <div class="settings-card">
@@ -149,8 +128,19 @@
             <div class="info-grid">
               <div class="info-item"><div class="info-label">Conexão</div><div class="info-value" id="cfg-net">Online</div></div>
               <div class="info-item"><div class="info-label">Última sincronização</div><div class="info-value" id="cfg-sync">—</div></div>
+              <div class="info-item"><div class="info-label">Versão do app</div><div class="info-value" id="cfg-version">—</div></div>
+              <div class="info-item"><div class="info-label">Registros</div><div class="info-value" id="cfg-count">—</div></div>
             </div>
+            <button class="btn btn-secondary btn-row hidden" id="cfg-install" type="button"><i class="cfg-ico" data-icon="download"></i> Instalar aplicativo</button>
             <button class="btn btn-secondary btn-row" id="cfg-refresh" type="button"><i class="cfg-ico" data-icon="refresh"></i> Atualizar aplicativo</button>
+            <small class="hint">No iPhone: toque em Compartilhar e depois em “Adicionar à Tela de Início”.</small>
+          </div>
+
+          <div class="settings-card">
+            <h3><i class="cfg-ico" data-icon="help"></i> Ajuda e acesso</h3>
+            <a class="link-row" href="https://ssotransporte.github.io/ajuda.html" target="_blank" rel="noopener"><span>Central de ajuda / alterar senha</span><i class="cfg-ico" data-icon="chevron"></i></a>
+            <a class="link-row" href="https://ssotransporte.github.io/requerimento.html" target="_blank" rel="noopener"><span>Solicitar acesso</span><i class="cfg-ico" data-icon="chevron"></i></a>
+            <a class="link-row" href="https://ssotransporte.github.io/" target="_blank" rel="noopener"><span>Abrir o site principal</span><i class="cfg-ico" data-icon="chevron"></i></a>
           </div>
 
           <button id="config-logout" class="btn btn-danger" type="button">Sair da conta</button>
@@ -184,18 +174,7 @@
       </button>
     </nav>
 
-    <!-- Modal de Seleção de Veículo -->
-    <div id="vehicle-sheet" class="action-sheet hidden">
-      <div class="action-sheet-overlay"></div>
-      <div class="action-sheet-panel">
-        <div class="sheet-grabber"></div>
-        <div class="action-sheet-header">Selecione o Veículo</div>
-        <div id="vehicle-list" class="vehicle-list-sheet"></div>
-        <button class="btn btn-secondary" id="vehicle-sheet-cancel">Cancelar</button>
-      </div>
-    </div>
-
-    <!-- Folha de ações (Adicionar) -->
+    <!-- Folha de ações -->
     <div id="action-sheet" class="action-sheet hidden">
       <div class="action-sheet-overlay"></div>
       <div class="action-sheet-panel">
@@ -211,7 +190,7 @@
       </div>
     </div>
 
-    <!-- Modal Dinâmico -->
+    <!-- Modal dinâmico -->
     <div id="dynamic-modal" class="modal hidden">
       <div class="modal-content">
         <div class="sheet-grabber"></div>

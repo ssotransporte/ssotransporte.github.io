@@ -1,8 +1,8 @@
 // ============================================================
-// SSOT - SOLICITAÇÕES DE TRANSPORTE (v12.0)
-// Alterações:
-//  - Botão "Editar Horários" para status Em Andamento / Concluída
-//  - Modal para alterar apenas saída/retorno (com ajuste na agenda)
+// SSOT - SOLICITAÇÕES DE TRANSPORTE (v14.1)
+// Novidades v14.1:
+//  - FEAT: Botão "Registro" com filtro por período (7d, 30d, Custom)
+//  - Mantido v14.0 (Paginação admin + PDF inline)
 // ============================================================
 
 import {
@@ -15,9 +15,8 @@ import {
     getVeiculoText, truncate
 } from './utils.js';
 
-import { generateRequestPDF } from './pdf-generator.js';
 import { addHistory } from './history.js';
-import { sstConfirm } from './dialogs.js';
+import { sstConfirm, sstPrompt } from './dialogs.js';
 
 let _db = null;
 let _currentUser = null;
@@ -25,6 +24,10 @@ let _requests = [];
 let _nextNumber = 1;
 let _unsub = null;
 let _highlightedId = null;
+
+// Paginação admin
+let _adminPage = 0;
+const ADMIN_PAGE_SIZE = 5;
 
 export function setRequestsContext(db, currentUser) {
     _db = db;
@@ -178,7 +181,81 @@ export async function changeRequestStatus(id, newStatus) {
 }
 
 // ============================================================
-// EDITAR HORÁRIOS (Em Andamento / Concluída)
+// SOLICITAR CANCELAMENTO
+// ============================================================
+export async function requestCancellation(id) {
+    const r = _requests.find(x => x.id === id);
+    if (!r) {
+        showNotification('Erro', 'Solicitação não encontrada.', 'danger');
+        return;
+    }
+    if (!_currentUser) {
+        showNotification('Erro', 'Sessão expirada.', 'danger');
+        return;
+    }
+    if (r.status !== 'aprovada' && r.status !== 'em-andamento') {
+        showNotification('Não permitido',
+            'Só é possível solicitar cancelamento de solicitações Aprovadas ou Em Andamento.',
+            'warning');
+        return;
+    }
+
+    const reason = await sstPrompt(
+        `Motivo do cancelamento da solicitação ${r.numero} (opcional):`,
+        '',
+        'Solicitar Cancelamento'
+    );
+    if (reason === null) return;
+
+    const ok = await sstConfirm(
+        `Solicitar cancelamento da solicitação ${r.numero}?\n\n` +
+        `Destino: ${r.destino}\n` +
+        `Saída: ${formatDateTime(r.saida)}\n\n` +
+        `O horário será liberado na agenda automaticamente.`,
+        'Confirmar Cancelamento',
+        'warning'
+    );
+    if (!ok) return;
+
+    try {
+        if (r.saida && r.saida.includes('T')) {
+            const [date, time] = r.saida.split('T');
+            if (date && time) {
+                try {
+                    const schedule = await import('./schedule.js');
+                    await schedule.freeSlot(date, time.substring(0, 5));
+                } catch (e) { console.warn('[Requests] freeSlot:', e); }
+            }
+        }
+
+        const now = new Date().toISOString();
+        await update(ref(_db, 'requests/' + id), {
+            status: 'cancelada',
+            cancellationRequest: {
+                requestedAt: now,
+                requestedBy: _currentUser?.name || 'Sistema',
+                reason: (reason || '').trim(),
+                status: 'aprovado'
+            },
+            cancelledAt: now,
+            cancelledBy: _currentUser?.name || 'Sistema',
+            updatedBy: _currentUser?.name || 'Sistema',
+            timestamp: now
+        });
+
+        await addHistory('Cancelamento Solicitado', r.numero,
+            `Motivo: ${(reason || '').trim() || '(não informado)'} | Por: ${_currentUser?.name}`);
+
+        closeViewModal();
+        showNotification('Cancelada', `Solicitação ${r.numero} cancelada.`, 'success');
+    } catch (err) {
+        console.error('[Requests] requestCancellation:', err);
+        showNotification('Erro', 'Não foi possível cancelar.', 'danger');
+    }
+}
+
+// ============================================================
+// EDITAR HORÁRIOS
 // ============================================================
 export function openEditHoursModal(id) {
     const r = _requests.find(x => x.id === id);
@@ -199,10 +276,7 @@ export function openEditHoursModal(id) {
     const saidaEl = document.getElementById('edit-hours-saida');
     const retornoEl = document.getElementById('edit-hours-retorno');
 
-    if (!idEl || !saidaEl || !retornoEl) {
-        console.error('[Requests] Modal de edição de horários não encontrado.');
-        return;
-    }
+    if (!idEl || !saidaEl || !retornoEl) return;
 
     idEl.value = id;
     if (numEl) numEl.textContent = r.numero;
@@ -220,15 +294,8 @@ export function openEditHoursModal(id) {
 function toDatetimeLocal(value) {
     if (!value) return '';
     const s = String(value).trim();
-    // Já está no formato YYYY-MM-DDTHH:mm(:ss)? — só corta
-    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) {
-        return s.slice(0, 16);
-    }
-    // YYYY-MM-DD puro
-    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
-        return `${s}T00:00`;
-    }
-    // Tenta parsear (ISO com Z etc.)
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) return s.slice(0, 16);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return `${s}T00:00`;
     const d = new Date(s);
     if (isNaN(d.getTime())) return '';
     const pad = n => String(n).padStart(2, '0');
@@ -238,10 +305,8 @@ function toDatetimeLocal(value) {
 export async function saveRequestHours() {
     const id = document.getElementById('edit-hours-request-id')?.value;
     if (!id) return;
-
     const r = _requests.find(x => x.id === id);
     if (!r) return;
-
     if (r.status !== 'em-andamento' && r.status !== 'concluida') {
         showNotification('Não permitido', 'Status não permite edição.', 'warning');
         return;
@@ -250,41 +315,35 @@ export async function saveRequestHours() {
     const newSaida = document.getElementById('edit-hours-saida')?.value || '';
     const newRetorno = document.getElementById('edit-hours-retorno')?.value || '';
     const errBox = document.getElementById('edit-hours-error');
-
     if (!newSaida) {
-        if (errBox) { errBox.textContent = 'A data/hora de saída é obrigatória.'; errBox.classList.remove('hidden'); }
+        if (errBox) { errBox.textContent = 'Data/hora de saída é obrigatória.'; errBox.classList.remove('hidden'); }
         return;
     }
 
     const oldSaida = r.saida || '';
-    const oldRetorno = r.retorno || '';
-
     const btn = document.getElementById('edit-hours-save-btn');
     const originalHTML = btn?.innerHTML;
     if (btn) { btn.disabled = true; btn.textContent = 'Salvando...'; }
     if (errBox) errBox.classList.add('hidden');
 
     try {
-        // Ajuste da agenda — libera slot antigo, reserva novo
         if (newSaida !== oldSaida) {
-            // Libera antigo
             if (oldSaida && oldSaida.includes('T')) {
                 const [oldDate, oldTime] = oldSaida.split('T');
                 if (oldDate && oldTime) {
                     try {
                         const schedule = await import('./schedule.js');
                         await schedule.freeSlot(oldDate, oldTime.substring(0, 5));
-                    } catch (e) { console.warn('[Requests] freeSlot:', e); }
+                    } catch (e) { console.warn(e); }
                 }
             }
-            // Reserva novo
             if (newSaida.includes('T')) {
                 const [newDate, newTime] = newSaida.split('T');
                 if (newDate && newTime) {
                     try {
                         const schedule = await import('./schedule.js');
                         await schedule.reserveSlot(newDate, newTime.substring(0, 5), r.numero);
-                    } catch (e) { console.warn('[Requests] reserveSlot:', e); }
+                    } catch (e) { console.warn(e); }
                 }
             }
         }
@@ -298,16 +357,14 @@ export async function saveRequestHours() {
 
         const oldSaidaFmt = oldSaida ? formatDateTime(oldSaida) : '—';
         const newSaidaFmt = formatDateTime(newSaida);
-        const detail = `Saída: ${oldSaidaFmt} → ${newSaidaFmt} | Retorno: ${newRetorno ? formatDateTime(newRetorno) : '—'} | Por: ${_currentUser?.name}`;
-
-        await addHistory('Horários Editados', r.numero, detail);
+        await addHistory('Horários Editados', r.numero,
+            `Saída: ${oldSaidaFmt} → ${newSaidaFmt} | Por: ${_currentUser?.name}`);
 
         window.closeModal('edit-hours-modal');
-        showNotification('Atualizado', 'Horários atualizados com sucesso.', 'success');
+        showNotification('Atualizado', 'Horários atualizados.', 'success');
     } catch (err) {
         console.error('[Requests] saveRequestHours:', err);
-        if (errBox) { errBox.textContent = 'Não foi possível salvar: ' + (err.message || ''); errBox.classList.remove('hidden'); }
-        else showNotification('Erro', 'Não foi possível salvar.', 'danger');
+        if (errBox) { errBox.textContent = 'Erro: ' + (err.message || ''); errBox.classList.remove('hidden'); }
     } finally {
         if (btn) { btn.disabled = false; btn.innerHTML = originalHTML; }
     }
@@ -322,9 +379,8 @@ export async function moveToTrash(id) {
 
     const ok = await sstConfirm(
         `Excluir a solicitação ${r.numero}?\n\n` +
-        `Destino: ${r.destino}\n` +
-        `Solicitante: ${r.solicitante}\n\n` +
-        `Ela irá para a lixeira e o horário será liberado na agenda.`,
+        `Destino: ${r.destino}\nSolicitante: ${r.solicitante}\n\n` +
+        `Ela irá para a lixeira e o horário será liberado.`,
         'Excluir Solicitação',
         'warning'
     );
@@ -337,9 +393,7 @@ export async function moveToTrash(id) {
                 try {
                     const schedule = await import('./schedule.js');
                     await schedule.freeSlot(date, time.substring(0, 5));
-                } catch (e) {
-                    console.warn('[Requests] Falha ao liberar slot:', e);
-                }
+                } catch (e) { console.warn(e); }
             }
         }
 
@@ -351,15 +405,93 @@ export async function moveToTrash(id) {
         });
 
         await remove(ref(_db, 'requests/' + id));
-
         await addHistory('Solicitação Excluída', r.numero,
             `Movida para lixeira por ${_currentUser?.name}`);
-
         showNotification('Excluída', `Solicitação ${r.numero} movida para lixeira.`, 'success');
     } catch (err) {
         console.error(err);
         showNotification('Erro', 'Não foi possível excluir.', 'danger');
     }
+}
+
+// ============================================================
+// REGISTRO (NOVO - SOLICITADO)
+// ============================================================
+export function openRegistroModal() {
+    const modal = document.getElementById('registro-modal');
+    if (modal) modal.classList.add('active');
+    
+    // Reseta os valores ao abrir
+    const periodSelect = document.getElementById('registro-periodo');
+    if (periodSelect) periodSelect.value = '7';
+    
+    const customDates = document.getElementById('registro-custom-dates');
+    if (customDates) customDates.style.display = 'none';
+    
+    calculateRegistros();
+}
+
+export function closeRegistroModal() {
+    const modal = document.getElementById('registro-modal');
+    if (modal) modal.classList.remove('active');
+}
+
+export function toggleRegistroCustomDates() {
+    const val = document.getElementById('registro-periodo')?.value;
+    const box = document.getElementById('registro-custom-dates');
+    
+    if (val === 'custom') {
+        if (box) box.style.display = 'grid';
+        const today = new Date();
+        const past = new Date();
+        past.setDate(today.getDate() - 7);
+        
+        const ini = document.getElementById('registro-data-ini');
+        const fim = document.getElementById('registro-data-fim');
+        if (ini) ini.value = past.toISOString().slice(0, 10);
+        if (fim) fim.value = today.toISOString().slice(0, 10);
+    } else {
+        if (box) box.style.display = 'none';
+    }
+    calculateRegistros();
+}
+
+export function calculateRegistros() {
+    const period = document.getElementById('registro-periodo')?.value;
+    let count = 0;
+    const now = new Date();
+
+    if (period === '7' || period === '30') {
+        const days = parseInt(period);
+        const limitDate = new Date();
+        limitDate.setDate(now.getDate() - days);
+        limitDate.setHours(0, 0, 0, 0);
+        
+        count = _requests.filter(r => {
+            if (!r.timestamp) return false;
+            return new Date(r.timestamp) >= limitDate;
+        }).length;
+    } else if (period === 'custom') {
+        const ini = document.getElementById('registro-data-ini')?.value;
+        const fim = document.getElementById('registro-data-fim')?.value;
+        if (!ini || !fim) {
+            const totalEl = document.getElementById('registro-total');
+            if (totalEl) totalEl.textContent = '0';
+            return;
+        }
+        
+        const dIni = new Date(ini + 'T00:00:00');
+        const dFim = new Date(fim + 'T23:59:59');
+        
+        count = _requests.filter(r => {
+            if (!r.timestamp) return false;
+            const d = new Date(r.timestamp);
+            return d >= dIni && d <= dFim;
+        }).length;
+    }
+    
+    const totalEl = document.getElementById('registro-total');
+    if (totalEl) totalEl.textContent = count;
 }
 
 // ============================================================
@@ -400,20 +532,31 @@ export function updateUserTable() {
         return nb - na;
     });
 
-    tbody.innerHTML = mine.map(r => `
-        <tr>
-            <td><strong>${escapeHtml(r.numero)}</strong></td>
-            <td>${escapeHtml(r.destino)}</td>
-            <td>${r.saida ? formatDateTime(r.saida) : '—'}</td>
-            <td>${r.retorno ? formatDateTime(r.retorno) : '—'}</td>
-            <td><span class="badge ${getStatusBadgeClass(r.status)}">${getStatusText(r.status)}</span></td>
-            <td>
-                <button onclick="viewRequest('${r.id}', false)" class="btn btn-primary btn-sm">
-                    <svg class="si"><use href="#i-eye"/></svg> Ver
+    tbody.innerHTML = mine.map(r => {
+        let actions = `
+            <button onclick="viewRequest('${r.id}', false)" class="btn btn-primary btn-sm">
+                <svg class="si"><use href="#i-eye"/></svg> Ver
+            </button>
+        `;
+        if (r.status === 'aprovada' || r.status === 'em-andamento') {
+            actions += `
+                <button onclick="window.requestCancellation('${r.id}')" class="btn btn-warning btn-sm" style="margin-left:6px;" title="Solicitar cancelamento">
+                    <svg class="si"><use href="#i-x-circle"/></svg> Solicitar Cancelamento
                 </button>
-            </td>
-        </tr>
-    `).join('');
+            `;
+        }
+
+        return `
+            <tr>
+                <td><strong>${escapeHtml(r.numero)}</strong></td>
+                <td>${escapeHtml(r.destino)}</td>
+                <td>${r.saida ? formatDateTime(r.saida) : '—'}</td>
+                <td>${r.retorno ? formatDateTime(r.retorno) : '—'}</td>
+                <td><span class="badge ${getStatusBadgeClass(r.status)}">${getStatusText(r.status)}</span></td>
+                <td>${actions}</td>
+            </tr>
+        `;
+    }).join('');
 }
 
 export function updateAdminTable() {
@@ -439,23 +582,30 @@ export function updateAdminTable() {
     if (userFilter) list = list.filter(r => r.solicitanteEmail === userFilter);
     if (priorityFilter) list = list.filter(r => r.prioridade === priorityFilter);
 
-    if (list.length === 0) {
-        tbody.innerHTML = `
-            <tr><td colspan="8" class="table-empty">
-                <svg class="si si-2x"><use href="#i-clipboard"/></svg>
-                <p>Nenhuma solicitação encontrada.</p>
-            </td></tr>
-        `;
-        return;
-    }
-
     list.sort((a, b) => {
         const na = parseInt(String(a.numero).replace(/\D/g, '')) || 0;
         const nb = parseInt(String(b.numero).replace(/\D/g, '')) || 0;
         return nb - na;
     });
 
-    tbody.innerHTML = list.map(r => {
+    const total = list.length;
+    const totalPages = Math.max(1, Math.ceil(total / ADMIN_PAGE_SIZE));
+    if (_adminPage >= totalPages) _adminPage = 0;
+    const start = _adminPage * ADMIN_PAGE_SIZE;
+    const pageItems = list.slice(start, start + ADMIN_PAGE_SIZE);
+
+    if (total === 0) {
+        tbody.innerHTML = `
+            <tr><td colspan="8" class="table-empty">
+                <svg class="si si-2x"><use href="#i-clipboard"/></svg>
+                <p>Nenhuma solicitação encontrada.</p>
+            </td></tr>
+        `;
+        renderPagination(0, 1, 0);
+        return;
+    }
+
+    tbody.innerHTML = pageItems.map(r => {
         const hl = (_highlightedId && r.id === _highlightedId) ? 'highlight' : '';
         return `
             <tr class="${hl}">
@@ -485,6 +635,36 @@ export function updateAdminTable() {
         if (el) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'center' }), 150);
         _highlightedId = null;
     }
+
+    renderPagination(_adminPage, totalPages, total);
+}
+
+function renderPagination(currentPage, totalPages, total) {
+    const paginationEl = document.getElementById('admin-requests-pagination');
+    if (!paginationEl) return;
+
+    if (totalPages <= 1) {
+        paginationEl.innerHTML = '';
+        return;
+    }
+
+    paginationEl.innerHTML = `
+        <div class="fleet-pagination">
+            <button class="btn btn-secondary btn-sm" ${currentPage === 0 ? 'disabled' : ''} onclick="window.changeAdminPage(${currentPage - 1})">
+                <svg class="si"><use href="#i-chevron-l"/></svg> Anterior
+            </button>
+            <span>Página <strong>${currentPage + 1}</strong> de ${totalPages} · ${total} registro(s)</span>
+            <button class="btn btn-secondary btn-sm" ${currentPage >= totalPages - 1 ? 'disabled' : ''} onclick="window.changeAdminPage(${currentPage + 1})">
+                Próxima <svg class="si"><use href="#i-chevron-r"/></svg>
+            </button>
+        </div>
+    `;
+}
+
+export function changeAdminPage(p) {
+    if (p < 0) return;
+    _adminPage = p;
+    updateAdminTable();
 }
 
 export function updateAllTables() {
@@ -518,20 +698,20 @@ export function setupRequestFilters() {
     if (us) us.addEventListener('input', debounce(updateUserTable, 250));
 
     const as = document.getElementById('admin-search');
-    if (as) as.addEventListener('input', debounce(updateAdminTable, 250));
+    if (as) as.addEventListener('input', debounce(() => { _adminPage = 0; updateAdminTable(); }, 250));
 
     const sf = document.getElementById('admin-filter-status');
-    if (sf) sf.addEventListener('change', updateAdminTable);
+    if (sf) sf.addEventListener('change', () => { _adminPage = 0; updateAdminTable(); });
 
     const uf = document.getElementById('admin-filter-user');
-    if (uf) uf.addEventListener('change', updateAdminTable);
+    if (uf) uf.addEventListener('change', () => { _adminPage = 0; updateAdminTable(); });
 
     const pf = document.getElementById('admin-filter-priority');
-    if (pf) pf.addEventListener('change', updateAdminTable);
+    if (pf) pf.addEventListener('change', () => { _adminPage = 0; updateAdminTable(); });
 }
 
 // ============================================================
-// VIEW REQUEST
+// VIEW REQUEST (modal de detalhes)
 // ============================================================
 export function viewRequest(id, adminView) {
     const r = _requests.find(x => x.id === id);
@@ -558,6 +738,7 @@ export function viewRequest(id, adminView) {
         ${r.necessidades ? `<div class="detail-group detail-full"><div class="detail-label">Necessidades</div><div class="detail-value">${escapeHtml(r.necessidades)}</div></div>` : ''}
         ${r.nomesPassageiros ? `<div class="detail-group detail-full"><div class="detail-label">Passageiros</div><div class="detail-value">${escapeHtml(r.nomesPassageiros).replace(/\n/g, '<br>')}</div></div>` : ''}
         ${r.observacoes ? `<div class="detail-group detail-full"><div class="detail-label">Observações</div><div class="detail-value">${escapeHtml(r.observacoes).replace(/\n/g, '<br>')}</div></div>` : ''}
+        ${r.cancellationRequest?.reason ? `<div class="detail-group detail-full"><div class="detail-label">Cancelamento — Motivo</div><div class="detail-value">${escapeHtml(r.cancellationRequest.reason)}</div></div>` : ''}
         <div class="detail-group"><div class="detail-label">Criado em</div><div class="detail-value">${formatDateTime(r.timestamp)}</div></div>
     `;
 
@@ -585,7 +766,6 @@ export function viewRequest(id, adminView) {
         if (r.status === 'em-andamento') {
             buttons += `<button class="btn btn-info" onclick="changeStatus('${r.id}', 'concluida')"><svg class="si"><use href="#i-flag"/></svg> Concluir</button>`;
         }
-        // ⬇️ NOVO: editar horários (em-andamento / concluida)
         if (r.status === 'em-andamento' || r.status === 'concluida') {
             buttons += `<button class="btn btn-warning" onclick="window.openEditHoursModal('${r.id}')"><svg class="si"><use href="#i-clock"/></svg> Editar Horários</button>`;
         }
@@ -599,14 +779,15 @@ export function viewRequest(id, adminView) {
         if (r.status === 'pendente') {
             buttons += `<button class="btn btn-danger" onclick="changeStatus('${r.id}', 'cancelada')"><svg class="si"><use href="#i-ban"/></svg> Cancelar</button>`;
         }
+        if (r.status === 'aprovada' || r.status === 'em-andamento') {
+            buttons += `<button class="btn btn-warning" onclick="window.requestCancellation('${r.id}')"><svg class="si"><use href="#i-x-circle"/></svg> Solicitar Cancelamento</button>`;
+        }
         buttons += `<button class="btn btn-secondary" onclick="closeViewModal()"><svg class="si"><use href="#i-x"/></svg> Fechar</button>`;
         footer.innerHTML = buttons;
     }
 
     const modalEl = document.querySelector('#view-request-modal .modal');
-    if (modalEl) {
-        modalEl.className = 'modal modal-fullscreen';
-    }
+    if (modalEl) modalEl.className = 'modal modal-fullscreen';
 
     document.getElementById('view-request-modal').classList.add('active');
 }
@@ -658,7 +839,7 @@ export function renderTodayRequestsWidget() {
 }
 
 // ============================================================
-// PDF DO COMPROVANTE — delega para pdf-generator.js
+// PDF DO COMPROVANTE
 // ============================================================
 export async function downloadUserRequestPDF(requestId) {
     const r = _requests.find(x => x.id === requestId);
@@ -666,15 +847,123 @@ export async function downloadUserRequestPDF(requestId) {
         showNotification('Erro', 'Solicitação não encontrada.', 'danger');
         return;
     }
+    if (!window.html2pdf) {
+        showNotification('Erro', 'Biblioteca PDF não carregada. Recarregue com Ctrl+F5.', 'danger');
+        return;
+    }
+
+    const overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.65);z-index:999998;display:flex;align-items:center;justify-content:center;color:#fff;font-size:1.2rem;font-weight:600;font-family:"Segoe UI",Arial,sans-serif;';
+    overlay.innerHTML = '<div style="text-align:center"><div style="margin-bottom:10px">📄 Gerando PDF...</div><div style="font-size:0.85rem;opacity:0.8;">Aguarde um instante</div></div>';
+    document.body.appendChild(overlay);
 
     try {
-        await generateRequestPDF(r);
+        const htmlString = buildUserRequestHTML(r);
+        await window.html2pdf().set({
+            margin: 0,
+            filename: `solicitacao_${r.numero}_${new Date().toISOString().slice(0, 10)}.pdf`,
+            image: { type: 'jpeg', quality: 0.95 },
+            html2canvas: { scale: 2, useCORS: true, logging: false, backgroundColor: '#ffffff' },
+            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+            pagebreak: { mode: ['css', 'legacy'] }
+        }).from(htmlString).save();
+
         await addHistory('PDF Baixado', r.numero, `Por: ${_currentUser?.name}`);
-        showNotification('PDF Gerado', 'Comprovante baixado com sucesso!', 'success');
+        showNotification('PDF Gerado', 'Comprovante baixado!', 'success');
     } catch (err) {
         console.error('[Requests] Erro ao gerar PDF:', err);
         showNotification('Erro', 'Não foi possível gerar o PDF.', 'danger');
+    } finally {
+        overlay.remove();
     }
+}
+
+function buildUserRequestHTML(r) {
+    const now = new Date();
+    const user = _currentUser?.name || 'Sistema';
+    const esc = (v) => escapeHtml(v == null ? '' : String(v));
+    const fmtDT = (v) => v ? formatDateTime(v) : '—';
+
+    const statusClass = {
+        'pendente': 'b-w', 'aprovada': 'b-s', 'recusada': 'b-d',
+        'em-andamento': 'b-p', 'concluida': 'b-i', 'cancelada': 'b-x'
+    }[r.status] || 'b-w';
+
+    const prioridadeClass = {
+        'baixa': 'b-x', 'normal': 'b-p', 'alta': 'b-w', 'urgente': 'b-d'
+    }[r.prioridade] || 'b-p';
+
+    const qrUrl = window.location.origin + window.location.pathname + '?request=' + r.id;
+
+    return `<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="UTF-8"><title>Solicitação ${esc(r.numero)} - SSOT</title>
+<style>
+@page { size: A4; margin: 0; }
+* { box-sizing: border-box; }
+body { font-family: Arial, Helvetica, sans-serif; margin: 0; padding: 0; background: #fff; -webkit-print-color-adjust: exact; color: #2c3e50; }
+.a4-container { width: 210mm; min-height: 297mm; padding: 15mm; box-sizing: border-box; margin: 0 auto; background: #fff; }
+.header { border-bottom: 3px solid #3498db; padding-bottom: 12px; margin-bottom: 20px; }
+.header-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 6px; }
+.header-brand h1 { color: #2c3e50; margin: 0; font-size: 16px; font-weight: bold; }
+.header-brand h2 { color: #3498db; margin: 3px 0 0; font-size: 11px; font-weight: normal; }
+.header-meta { text-align: right; font-size: 10px; color: #7f8c8d; line-height: 1.6; flex-shrink: 0; }
+.header-meta strong { color: #2c3e50; }
+.status-box { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: #f8f9fa; border-radius: 4px; margin-bottom: 20px; border-left: 4px solid #3498db; }
+.status-box .numero-label { font-size: 10px; color: #7f8c8d; text-transform: uppercase; letter-spacing: 0.5px; font-weight: bold; margin-bottom: 2px; }
+.status-box .numero { font-size: 20px; font-weight: bold; color: #2c3e50; }
+.section { margin-bottom: 18px; page-break-inside: avoid; }
+.section-title { font-size: 11px; font-weight: bold; color: #2c3e50; text-transform: uppercase; letter-spacing: 0.5px; padding: 7px 10px; background: #eaf4fc; border-left: 3px solid #3498db; margin-bottom: 10px; }
+.fields-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; padding: 0 6px; }
+.field { min-width: 0; }
+.field.full { grid-column: 1 / -1; }
+.field-label { font-size: 9px; color: #7f8c8d; text-transform: uppercase; letter-spacing: 0.4px; font-weight: bold; margin-bottom: 3px; }
+.field-value { font-size: 12px; color: #2c3e50; line-height: 1.4; word-wrap: break-word; overflow-wrap: break-word; }
+.field-value.multi { white-space: pre-wrap; }
+.badge { display: inline-block; padding: 4px 10px; border-radius: 3px; font-size: 10px; font-weight: bold; color: #fff; }
+.b-w { background: #d68910; } .b-s { background: #27ae60; } .b-d { background: #c0392b; }
+.b-p { background: #3498db; } .b-i { background: #1abc9c; } .b-x { background: #95a5a6; }
+.footer { margin-top: 30px; text-align: center; font-size: 9px; color: #7f8c8d; border-top: 1px solid #eeeeee; padding-top: 15px; }
+.footer p { margin: 3px 0; }
+.footer-obs { padding: 10px 12px; background: #fff3cd; border-left: 3px solid #d68910; margin: 14px 0; font-size: 10px; color: #856404; border-radius: 3px; page-break-inside: avoid; }
+.qr-section { margin-top: 20px; text-align: center; page-break-inside: avoid; }
+.qr-section img { width: 100px; height: 100px; }
+.qr-label { font-size: 9px; color: #7f8c8d; margin-top: 4px; }
+</style></head><body><div class="a4-container">
+<div class="header"><div class="header-top">
+<div class="header-brand"><h1>SSOT — Comprovante de Solicitação</h1><h2>Sistema de Solicitações e Operações de Transporte</h2></div>
+<div class="header-meta">Gerado em<br><strong>${esc(now.toLocaleDateString('pt-BR'))}</strong> às <strong>${esc(now.toLocaleTimeString('pt-BR'))}</strong><br>Por: ${esc(user)}</div>
+</div></div>
+<div class="status-box">
+<div><div class="numero-label">Solicitação</div><div class="numero">${esc(r.numero)}</div></div>
+<div><span class="badge ${statusClass}">${esc(getStatusText(r.status))}</span><span class="badge ${prioridadeClass}" style="margin-left:6px;">${esc(r.prioridade || 'normal')}</span></div>
+</div>
+<div class="section"><div class="section-title">Solicitante</div>
+<div class="fields-grid">
+<div class="field full"><div class="field-label">Nome</div><div class="field-value">${esc(r.solicitante)}</div></div>
+<div class="field"><div class="field-label">E-mail</div><div class="field-value">${esc(r.email || '—')}</div></div>
+<div class="field"><div class="field-label">Ramal</div><div class="field-value">${esc(r.ramal || '—')}</div></div>
+<div class="field"><div class="field-label">Setor</div><div class="field-value">${esc(r.setor || '—')}</div></div>
+<div class="field"><div class="field-label">Cargo</div><div class="field-value">${esc(r.cargo || '—')}</div></div>
+</div></div>
+<div class="section"><div class="section-title">Detalhes da Viagem</div>
+<div class="fields-grid">
+<div class="field"><div class="field-label">Destino</div><div class="field-value"><strong>${esc(r.destino)}</strong></div></div>
+<div class="field"><div class="field-label">Origem</div><div class="field-value">${esc(r.origem || '—')}</div></div>
+<div class="field full"><div class="field-label">Finalidade</div><div class="field-value multi">${esc(r.finalidade || '—')}</div></div>
+<div class="field"><div class="field-label">Saída</div><div class="field-value"><strong>${fmtDT(r.saida)}</strong></div></div>
+<div class="field"><div class="field-label">Retorno</div><div class="field-value">${fmtDT(r.retorno)}</div></div>
+<div class="field"><div class="field-label">Nº de Passageiros</div><div class="field-value">${esc(String(r.passageiros || '1'))}</div></div>
+<div class="field"><div class="field-label">Veículo</div><div class="field-value">${esc(getVeiculoText(r.veiculo))}</div></div>
+</div></div>
+${(r.necessidades || r.nomesPassageiros || r.observacoes) ? `<div class="section"><div class="section-title">Observações</div><div class="fields-grid">
+${r.necessidades ? `<div class="field full"><div class="field-label">Necessidades Especiais</div><div class="field-value multi">${esc(r.necessidades)}</div></div>` : ''}
+${r.nomesPassageiros ? `<div class="field full"><div class="field-label">Nomes dos Passageiros</div><div class="field-value multi">${esc(r.nomesPassageiros)}</div></div>` : ''}
+${r.observacoes ? `<div class="field full"><div class="field-label">Observações</div><div class="field-value multi">${esc(r.observacoes)}</div></div>` : ''}
+</div></div>` : ''}
+${r.cancellationRequest?.reason ? `<div class="footer-obs"><strong>⚠️ Cancelamento solicitado</strong><br>Motivo: ${esc(r.cancellationRequest.reason)}<br>Solicitado em: ${fmtDT(r.cancellationRequest.requestedAt)}</div>` : ''}
+<div class="qr-section"><img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(qrUrl)}" alt="QR Code"><div class="qr-label">Escaneie para abrir esta solicitação</div></div>
+<div class="footer"><p><strong>SSOT — Sistema de Solicitações e Operações de Transporte</strong></p><p>Documento gerado automaticamente · ${esc(now.toLocaleString('pt-BR'))}</p><p>Criada em ${fmtDT(r.timestamp)}</p></div>
+</div></body></html>`;
 }
 
 // ============================================================
@@ -685,6 +974,12 @@ window.closeViewModal = closeViewModal;
 window.downloadUserRequestPDF = downloadUserRequestPDF;
 window.openEditHoursModal = openEditHoursModal;
 window.saveRequestHours = saveRequestHours;
+window.requestCancellation = requestCancellation;
+window.changeAdminPage = changeAdminPage;
+window.openRegistroModal = openRegistroModal;
+window.closeRegistroModal = closeRegistroModal;
+window.toggleRegistroCustomDates = toggleRegistroCustomDates;
+window.calculateRegistros = calculateRegistros;
 window.changeStatus = async (id, status) => {
     await changeRequestStatus(id, status);
     closeViewModal();
