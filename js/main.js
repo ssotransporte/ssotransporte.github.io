@@ -1,9 +1,12 @@
 // ============================================================
-// SSOT - MAIN (v20.3)
-// Alterações v20.3:
-//  - REMOVED: Firebase App Check (reCAPTCHA v3) descontinuado.
-//             O Realtime Database volta a funcionar sem verificação.
-//  - Herdadas todas as correções v20.2
+// SSOT - MAIN (v20.4)
+// Alterações v20.4:
+//  - FIX: goToLoginFn / goToRequerimentoFn / backToSelectFn null-safe
+//         (evita "Cannot read properties of null (reading 'classList')"
+//          quando screen-requerimento não existe no HTML)
+//  - FIX: handler keyup de senha verifica getModifierState antes de chamar
+//         (evita "e.getModifierState is not a function")
+//  - Herdadas todas as correções v20.3 (App Check removido)
 // ============================================================
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
@@ -217,7 +220,7 @@ function init() {
         const loading = document.getElementById('conn-loading');
         if (loading && !loading.classList.contains('hidden')) {
             loading.classList.add('hidden');
-            document.getElementById('login-page').classList.remove('hidden');
+            document.getElementById('login-page')?.classList.remove('hidden');
         }
     }, FIREBASE_LOAD_TIMEOUT);
 
@@ -1111,28 +1114,38 @@ async function doLogout(reason = 'manual') {
 }
 
 // ============================================================
-// AUTH SCREENS
+// AUTH SCREENS (FIX v20.4 — null-safe)
 // ============================================================
 function goToLoginFn(mode, silent) {
     window._loginMode = mode || 'user';
-    document.getElementById('screen-select').classList.add('hidden');
-    document.getElementById('screen-login').classList.remove('hidden');
-    document.getElementById('screen-requerimento').classList.add('hidden');
-    const title = document.getElementById('login-title'); const subtitle = document.getElementById('login-subtitle');
-    if (mode === 'admin') { if (title) title.textContent = 'Entrar como Setor'; if (subtitle) subtitle.textContent = 'Acesso administrativo'; }
-    else { if (title) title.textContent = 'Entrar como Usuário'; if (subtitle) subtitle.textContent = 'Acesse suas solicitações'; }
+    document.getElementById('screen-select')?.classList.add('hidden');
+    document.getElementById('screen-login')?.classList.remove('hidden');
+    document.getElementById('screen-requerimento')?.classList.add('hidden');
+
+    const title = document.getElementById('login-title');
+    const subtitle = document.getElementById('login-subtitle');
+    if (mode === 'admin') {
+        if (title) title.textContent = 'Entrar como Setor';
+        if (subtitle) subtitle.textContent = 'Acesso administrativo';
+    } else {
+        if (title) title.textContent = 'Entrar como Usuário';
+        if (subtitle) subtitle.textContent = 'Acesse suas solicitações';
+    }
     document.getElementById('login-error')?.classList.add('hidden');
     document.getElementById('login-info')?.classList.add('hidden');
-    const u = document.getElementById('username'); const p = document.getElementById('password');
-    if (u) u.value = ''; if (p) p.value = ''; u?.focus();
+    const u = document.getElementById('username');
+    const p = document.getElementById('password');
+    if (u) u.value = '';
+    if (p) p.value = '';
+    u?.focus();
     if (!silent) setHashRoute(mode === 'admin' ? 'auth/login-setor' : 'auth/login');
 }
 window.goToLogin = (mode) => goToLoginFn(mode, false);
 
 function goToRequerimentoFn(silent) {
-    document.getElementById('screen-select').classList.add('hidden');
-    document.getElementById('screen-login').classList.add('hidden');
-    document.getElementById('screen-requerimento').classList.remove('hidden');
+    document.getElementById('screen-select')?.classList.add('hidden');
+    document.getElementById('screen-login')?.classList.add('hidden');
+    document.getElementById('screen-requerimento')?.classList.remove('hidden');
     document.getElementById('requerimento-error')?.classList.add('hidden');
     document.getElementById('requerimento-success')?.classList.add('hidden');
     document.getElementById('requerimento-form')?.reset();
@@ -1142,9 +1155,9 @@ function goToRequerimentoFn(silent) {
 window.goToRequerimento = () => goToRequerimentoFn(false);
 
 function backToSelectFn(silent) {
-    document.getElementById('screen-select').classList.remove('hidden');
-    document.getElementById('screen-login').classList.add('hidden');
-    document.getElementById('screen-requerimento').classList.add('hidden');
+    document.getElementById('screen-select')?.classList.remove('hidden');
+    document.getElementById('screen-login')?.classList.add('hidden');
+    document.getElementById('screen-requerimento')?.classList.add('hidden');
     document.getElementById('login-error')?.classList.add('hidden');
     document.getElementById('login-info')?.classList.add('hidden');
     document.getElementById('requerimento-error')?.classList.add('hidden');
@@ -1194,7 +1207,7 @@ function setupEventListeners() {
     });
 
     document.getElementById('admin-new-request-btn')?.addEventListener('click', () => {
-        document.getElementById('admin-request-form').reset();
+        document.getElementById('admin-request-form')?.reset();
         const saidaSelect = document.getElementById('ar-saida');
         if (saidaSelect) {
             saidaSelect.innerHTML = '<option value="">Selecione...</option>';
@@ -1226,9 +1239,13 @@ function setupEventListeners() {
         if (ok) doLogout('manual');
     });
     document.getElementById('toggle-password')?.addEventListener('click', function () { togglePassFn('password', this); });
+
+    // FIX v20.4: null-safe + feature detection para getModifierState
     document.getElementById('password')?.addEventListener('keyup', function (e) {
         const warn = document.getElementById('capslock-warning');
-        if (warn) warn.style.display = e.getModifierState('CapsLock') ? 'block' : 'none';
+        if (!warn) return;
+        if (!e || typeof e.getModifierState !== 'function') return;
+        warn.style.display = e.getModifierState('CapsLock') ? 'block' : 'none';
     });
     document.getElementById('password')?.addEventListener('blur', () => {
         document.getElementById('capslock-warning')?.style.setProperty('display', 'none');
