@@ -1,5 +1,5 @@
 // ============================================================
-// firebase-config.js
+// firebase-config.js  (sem App Check / reCAPTCHA)
 // ============================================================
 
 export const firebaseConfig = {
@@ -11,6 +11,3 @@ export const firebaseConfig = {
     messagingSenderId: "406743350807",
     appId: "1:406743350807:web:14d20e165e4adb1f912652"
 };
-
-// NOVA CHAVE DO RECAPTCHA (que você me passou)
-export const RECAPTCHA_SITE_KEY = '6LcaATkuAAAAAMCwdNCgL-O1yN2dXcnmOV1BSHF1';
