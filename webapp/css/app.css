@@ -109,7 +109,7 @@ select {
 .icon-btn { background: rgba(255,255,255,.2); border: none; color: #fff; width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; }
 
 /* ---------- Hero (veículo selecionado) ---------- */
-.hero { background: linear-gradient(180deg, var(--brand) 0%, var(--brand-2) 100%); padding: 2px 14px 40px; border-radius: 0 0 26px 26px; }
+.hero { background: linear-gradient(180deg, var(--brand) 0%, var(--brand-2) 100%); padding: 2px 14px 18px; border-radius: 0 0 26px 26px; }
 .vehicle-picker {
   width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 14px;
   background: rgba(255,255,255,.95); color: var(--text); border: none; border-radius: 16px;
@@ -140,7 +140,7 @@ select {
 /* ---------- Conteúdo ---------- */
 .main-content {
   padding: 0 14px calc(var(--nav-height) + var(--safe-bottom) + 24px);
-  margin-top: -24px; position: relative; z-index: 2;
+  margin-top: 0; padding-top: 14px; position: relative; z-index: 2;
 }
 .tab-panel { display: none; }
 .tab-panel.active { display: block; animation: fadeIn .15s; }
@@ -342,3 +342,9 @@ select {
 }
 
 .error.info { color: var(--text-muted); font-weight: 600; }
+
+/* ---------- Pergunta do odômetro ---------- */
+.odo-ask { background: var(--primary-light); border: 1px solid var(--primary); border-radius: 14px; padding: 12px; margin-bottom: 12px; }
+.odo-ask-text { font-size: .88rem; line-height: 1.4; margin-bottom: 10px; }
+.odo-ask-btns { display: flex; gap: 8px; }
+.odo-ask-btns .btn { padding: 10px 8px; font-size: .88rem; }
