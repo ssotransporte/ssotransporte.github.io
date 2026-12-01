@@ -1,14 +1,15 @@
 // ============================================================
-// SSOT - MAIN (v20.2)
-// Alterações v20.2:
-//  - FEAT: Firebase App Check inicializado com reCAPTCHA v3
-//          (protege Realtime Database, Auth e demais serviços)
-//  - Herdadas todas as correções v20.1
+// SSOT - MAIN (v20.3)
+// Alterações v20.3:
+//  - FEAT: Integração do Dashboard Rápido (limitToLast) 
+//  - FEAT: Exports globais para o Botão "Registro" e "Excluir Conta"
 // ============================================================
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getDatabase, get, ref, set, push } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import { initializeAppCheck, ReCaptchaV3Provider } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app-check.js";
+
 import { firebaseConfig } from './firebase-config.js';
 import {
     TAB_TITLES, TAB_SUBTITLES, ROLE_LABELS, ADMIN_ROLES,
@@ -54,6 +55,8 @@ let _fleetCurrentTab = 'viagens';
 let _routerActive = false;
 
 const AREA_KEY = 'ssot_area_';
+const RECAPTCHA_SITE_KEY = '6LdT8ikuAAAAAD9gymlGt5UZG1pDvYg-IDXXrU2c';
+
 // ============================================================
 // ROUTER
 // ============================================================
@@ -188,8 +191,66 @@ function init() {
     console.log(`[SSOT] Inicializando v${APP_VERSION}...`);
     app = initializeApp(firebaseConfig);
 
+    try {
+        if (
+            location.hostname === 'localhost' ||
+            location.hostname === '127.0.0.1' ||
+            location.hostname === ''
+        ) {
+            self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+        }
+
+        initializeAppCheck(app, {
+            provider: new ReCaptchaV3Provider(RECAPTCHA_SITE_KEY),
+            isTokenAutoRefreshEnabled: true
+        });
+        console.log('[SSOT] App Check inicializado (reCAPTCHA v3).');
+    } catch (e) {
+        console.warn('[SSOT] App Check falhou ao inicializar:', e);
+    }
+
+    db = getDatabase(app);
+    auth = getAuth(app);
+    window._db = db;
+
+    Signups.setSignupsContext(db, null, false);
+    window._addHistoryInternal = (action, num, details) => History.addHistory(action, num, details).catch(() => {});
+    window._getUsersForNotif = () => Users.getUsers();
+
+    const params = new URLSearchParams(window.location.search);
+    const reqId = params.get('request');
+    if (reqId) _pendingDeepLink = reqId;
+
+    applyMenuLayout(getMenuLayout());
+
+    Settings.setupServices();
+    updateNetworkStatus();
+    setupEventListeners();
+    setupGlobalExports();
+    setupFormTabs();
+    setupUsersTabs();
+    setupMobileSidebar();
+    setupScrollLock();
+
+    const safetyTimeout = setTimeout(() => {
+        const loading = document.getElementById('conn-loading');
+        if (loading && !loading.classList.contains('hidden')) {
+            loading.classList.add('hidden');
+            document.getElementById('login-page').classList.remove('hidden');
+        }
+    }, FIREBASE_LOAD_TIMEOUT);
+
+    onAuthStateChanged(auth, async (user) => {
+        clearTimeout(safetyTimeout);
+        if (_loginInProgress) return;
+        if (_enterSystemDone && user && currentUser && currentUser.uid === user.uid) return;
+        if (user) await handleUserLoggedIn(user);
+        else handleUserLoggedOut();
+    });
+}
+
 // ============================================================
-// SCROLL LOCK — bloqueia scroll do body quando overlay estiver ativo
+// SCROLL LOCK
 // ============================================================
 function setupScrollLock() {
     const targets = document.querySelectorAll('.modal-overlay, .sidebar-overlay');
@@ -204,7 +265,6 @@ function setupScrollLock() {
         observer.observe(el, { attributes: true, attributeFilter: ['class'] });
     });
 
-    // Cobre modais criados dinamicamente
     const bodyObserver = new MutationObserver(() => {
         document.querySelectorAll('.modal-overlay:not([data-sl-bound]), .sidebar-overlay:not([data-sl-bound])')
             .forEach(el => {
@@ -219,7 +279,7 @@ function setupScrollLock() {
 }
 
 // ============================================================
-// MENU LAYOUT (horizontal / vertical)
+// MENU LAYOUT
 // ============================================================
 export function getMenuLayout() {
     try {
@@ -477,7 +537,7 @@ window.printAdminRequests = function () {
 };
 
 // ============================================================
-// EXPORTS GLOBAIS
+// EXPORTS GLOBAIS (AQUI ESTÃO OS AJUSTES)
 // ============================================================
 function setupGlobalExports() {
     window.goToLogin = goToLoginFn;
@@ -509,6 +569,13 @@ function setupGlobalExports() {
     window.updateArchiveBadge = updateArchiveBadge;
     window.printAdminRequests = window.printAdminRequests;
     window.applyMenuLayout = applyMenuLayout;
+
+    // ⬇️ NOVOS EXPORTS: Registro, Exclusão de Conta e Dashboard
+    window.openRegistroModal = Requests.openRegistroModal;
+    window.closeRegistroModal = Requests.closeRegistroModal;
+    window.toggleRegistroCustomDates = Requests.toggleRegistroCustomDates;
+    window.calculateRegistros = Requests.calculateRegistros;
+    window.requestAccountDeletion = Profile.requestAccountDeletion;
 
     if (typeof window.openManageOrigins !== 'function') {
         window.openManageOrigins = () => Fleet.openManageOrigins();
@@ -635,7 +702,7 @@ function showResumeModal(fbUser, data) {
 }
 
 // ============================================================
-// ENTER SYSTEM
+// ENTER SYSTEM (AQUI ESTÃO OS AJUSTES DO DASHBOARD)
 // ============================================================
 async function enterSystem() {
     _enterSystemDone = true;
@@ -660,7 +727,11 @@ async function enterSystem() {
     Trash.setTrashContext(db, currentUser, isAdmin);
     FleetExcel.setFleetExcelContext(db, currentUser);
     Fleet.setFleetContext(db, currentUser);
-    Dashboard.setDashboardContext(currentUser);
+    
+    // ⬇️ AJUSTE: Contexto do Dashboard agora recebe o DB
+    Dashboard.setDashboardContext(db, currentUser);
+    Dashboard.initDashboard(); 
+    
     Reports.setReportsContext([], currentUser);
     Settings.setSettingsContext(currentUser);
     Signups.setSignupsContext(db, currentUser, isAdmin);
@@ -708,16 +779,18 @@ async function enterSystem() {
 }
 
 // ============================================================
-// SUBSCRIBERS
+// SUBSCRIBERS (AJUSTE: Removido o "setDashboardData")
 // ============================================================
 function activateSubscribers() {
     if (subscribersActive) return;
     subscribersActive = true;
     Users.subscribeUsers();
+    
+    // O Dashboard agora tem seu próprio subscriber interno (limitToLast(100))
     Requests.subscribeRequests((requests) => {
-        Dashboard.setDashboardData(requests);
         Reports.setReportsContext(requests, currentUser);
     });
+    
     Schedule.subscribeSlots();
     Notifications.subscribeNotifications();
     Fleet.subscribeFleet();
@@ -868,7 +941,7 @@ function activateFleetTab(tabKey, silent) {
 }
 
 // ============================================================
-// ADMIN MENU — SOLICITAÇÕES (FIX: sempre ativa uma guia)
+// ADMIN MENU — SOLICITAÇÕES
 // ============================================================
 function renderAdminMenu() {
     const menu = document.getElementById('top-menu-list');
@@ -883,7 +956,6 @@ function renderAdminMenu() {
         return;
     }
 
-    // ---- Área: Solicitações ----
     const defs = [
         { id: 'admin-dashboard',   icon: 'i-chart-line',     label: 'Dashboard' },
         { id: 'admin-solicitacoes', icon: 'i-clipboard',     label: 'Solicitações' },
@@ -910,7 +982,6 @@ function renderAdminMenu() {
 
     document.getElementById('import-icon-btn')?.classList.add('hidden');
 
-    // FIX: garante que SEMPRE exista uma guia ativa
     const wasOnUsers = document.getElementById('admin-usuarios-tab')?.classList.contains('active');
     if (wasOnUsers) {
         gotoAdminTab('admin-usuarios');
