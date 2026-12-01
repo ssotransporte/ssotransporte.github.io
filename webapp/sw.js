@@ -1,5 +1,5 @@
 // SSOT Mobile - Service Worker (rede primeiro, cache como reserva)
-const CACHE = 'ssot-app-v4';
+const CACHE = 'ssot-app-v5';
 const ASSETS = [
   './', 'index.html', 'css/app.css', 'js/app.js', 'js/firebase-config.js', 'manifest.json', 'favicon.ico'
 ];
