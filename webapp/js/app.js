@@ -1,11 +1,11 @@
 // ============================================================
-// SSOT Mobile - app.js
+// SSOT Mobile - app.js  (v1.2)
 // ============================================================
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getDatabase, ref, onValue, update, get, query, orderByChild, equalTo } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 import {
     getAuth, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, getRedirectResult,
-    GoogleAuthProvider, onAuthStateChanged, signOut, updatePassword
+    GoogleAuthProvider, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { initializeAppCheck, ReCaptchaV3Provider } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app-check.js";
 import { firebaseConfig, RECAPTCHA_SITE_KEY } from './firebase-config.js';
@@ -13,7 +13,6 @@ import { firebaseConfig, RECAPTCHA_SITE_KEY } from './firebase-config.js';
 const app = initializeApp(firebaseConfig);
 
 // App Check: o token de DEBUG só é ativado em ambiente local.
-// (No celular ele gerava um token novo não cadastrado e o banco recusava a leitura.)
 try {
     if (['localhost', '127.0.0.1'].includes(location.hostname)) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
     initializeAppCheck(app, { provider: new ReCaptchaV3Provider(RECAPTCHA_SITE_KEY), isTokenAutoRefreshEnabled: true });
@@ -22,45 +21,11 @@ try {
 const db = getDatabase(app);
 const auth = getAuth(app);
 
-// ============ ESTADO ============
-let currentUser = null;
-let appStarted = false;
-let unsubscribers = [];
-let currentVehicleId = 'all';
-let currentFilter = 'all';
-let vehicles = [];
-let records = { abastecimentos: [], checklists: [], percursos: [], servicos: [] };
-const loaded = { veiculos: false, abastecimentos: false, checklists: false, percursos: false, servicos: false };
-let activeTab = 'historico';
-let dirty = true;                 // dados mudaram -> reassociar registros aos veículos
-let lastSync = null;
-let deferredInstall = null;
-const PAGE = 40;                  // itens por "página" (evita travar com listas grandes)
-const shown = { historico: PAGE, abastecimentos: PAGE, checklist: PAGE };
-
-const APP_VERSION = '1.1';
+// ============ CONSTANTES ============
+const APP_VERSION = '1.2';
 const SITE = 'https://ssotransporte.github.io/';
 const URL_REQUERIMENTO = SITE + 'requerimento.html';
-
-// ---- Ícones (SVG) ----
-const ICONS = {
-    fuel: '<svg viewBox="0 0 24 24"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M3 21h12"/><path d="M7 9h4"/><path d="M14 8h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V9l-3-3"/></svg>',
-    route: '<svg viewBox="0 0 24 24"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
-    service: '<svg viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>',
-    check: '<svg viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>',
-    palette: '<svg viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2a10 10 0 1 0 0 20 2 2 0 0 0 2-2v-.5a2 2 0 0 1 2-2h1.5A4.5 4.5 0 0 0 22 11.5C22 6 17.5 2 12 2z"/></svg>',
-    car: '<svg viewBox="0 0 24 24"><path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><path d="M3 12h18"/><circle cx="7.5" cy="17" r="1.8"/><circle cx="16.5" cy="17" r="1.8"/></svg>',
-    info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
-    help: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
-    download: '<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
-    refresh: '<svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10"/></svg>',
-    chevron: '<svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>'
-};
-
-// ---- Preferências (salvas neste aparelho) ----
-let prefs = { theme: 'light', defaultVehicle: 'last', compact: false, showSummary: true };
-try { prefs = { ...prefs, ...JSON.parse(localStorage.getItem('ssot_prefs') || '{}') }; } catch (e) {}
-function savePrefs() { try { localStorage.setItem('ssot_prefs', JSON.stringify(prefs)); } catch (e) {} }
+const PAGE = 40;   // itens por "página" (evita travar com listas grandes)
 
 const NODES = {
     abastecimentos: 'fleet/abastecimentos',
@@ -69,7 +34,6 @@ const NODES = {
     percursos: 'fleet/percursos'
 };
 const ACTION_TO_TYPE = { abastecimento: 'abastecimentos', percurso: 'percursos', servico: 'servicos', checklist: 'checklists' };
-
 const TYPE_META = {
     abastecimentos: { label: 'Abastecimento', icon: 'fuel',    cls: 'ico-fuel' },
     percursos:      { label: 'Percurso',      icon: 'route',   cls: 'ico-route' },
@@ -77,7 +41,15 @@ const TYPE_META = {
     checklists:     { label: 'Checklist',     icon: 'check',   cls: 'ico-check' }
 };
 
-// Campos do formulário de adição (keys = nomes possíveis da coluna no banco)
+// Nomes de colunas (o app procura pelo texto do cabeçalho, sem acento/maiúscula)
+const K_ODO_INI = ['odometro inicial', 'hodometro inicial', 'km inicial', 'odometro de saida', 'odometro saida'];
+const K_ODO_FIM = ['odometro final', 'hodometro final', 'km final', 'odometro de chegada', 'odometro chegada'];
+const K_DIST = ['km', 'distancia', 'km rodados', 'km rodado', 'km percorridos'];
+
+// Perfis do site principal (campo do cadastro em "users")
+const ROLE_FIELDS = ['role', 'perfil', 'tipo', 'type', 'nivel', 'profile', 'accessLevel', 'cargo', 'funcao'];
+
+// Campos dos formulários de adição
 const FIELDS = {
     abastecimentos: [
         { label: 'Data', type: 'date', keys: ['data', 'date', 'dia'], def: 'today', req: true, half: true },
@@ -94,7 +66,9 @@ const FIELDS = {
         { label: 'Veículo', type: 'vehicle', keys: ['veiculo', 'placa'], req: true },
         { label: 'Origem', type: 'text', keys: ['origem'], req: true },
         { label: 'Destino', type: 'text', keys: ['destino'], req: true },
-        { label: 'KM', type: 'number', step: '0.1', keys: ['km'], req: true }
+        { label: 'Odômetro inicial (km)', type: 'number', step: '0.1', keys: K_ODO_INI, req: true, half: true, role: 'odoIni' },
+        { label: 'Odômetro final (km)', type: 'number', step: '0.1', keys: K_ODO_FIM, req: true, half: true, role: 'odoFim' },
+        { label: 'Distância percorrida (km)', type: 'calc', keys: K_DIST, role: 'dist', calc: true }
     ],
     servicos: [
         { label: 'Data', type: 'date', keys: ['data', 'date', 'dia'], def: 'today', req: true, half: true },
@@ -112,11 +86,58 @@ const FIELDS = {
     ]
 };
 
+// ---- Ícones (SVG) ----
+const ICONS = {
+    fuel: '<svg viewBox="0 0 24 24"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M3 21h12"/><path d="M7 9h4"/><path d="M14 8h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V9l-3-3"/></svg>',
+    route: '<svg viewBox="0 0 24 24"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
+    service: '<svg viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>',
+    check: '<svg viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>',
+    palette: '<svg viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2a10 10 0 1 0 0 20 2 2 0 0 0 2-2v-.5a2 2 0 0 1 2-2h1.5A4.5 4.5 0 0 0 22 11.5C22 6 17.5 2 12 2z"/></svg>',
+    car: '<svg viewBox="0 0 24 24"><path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><path d="M3 12h18"/><circle cx="7.5" cy="17" r="1.8"/><circle cx="16.5" cy="17" r="1.8"/></svg>',
+    info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
+    help: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+    download: '<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+    refresh: '<svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10"/></svg>',
+    chevron: '<svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>',
+    chevdown: '<svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>',
+    tick: '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>',
+    users: '<svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+    list: '<svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>'
+};
+
+// ============ ESTADO ============
+let currentUser = null;
+let isAdmin = false;
+let appStarted = false;
+let unsubscribers = [];
+let currentVehicleId = 'all';
+let vehicles = [];
+let records = { abastecimentos: [], checklists: [], percursos: [], servicos: [] };
+const loaded = { veiculos: false, abastecimentos: false, checklists: false, percursos: false, servicos: false };
+let activeTab = 'historico';
+let dirty = true;
+let lastSync = null;
+let deferredInstall = null;
+let team = [];
+const shown = { historico: PAGE, abastecimentos: PAGE, checklist: PAGE };
+const expandedChk = new Set();
+
+// ---- Preferências (salvas neste aparelho) ----
+let prefs = {
+    theme: 'light', defaultVehicle: 'last', compact: false,
+    homeTypes: { abastecimentos: true, percursos: true, servicos: true, checklists: true },
+    aliases: {}
+};
+try {
+    const saved = JSON.parse(localStorage.getItem('ssot_prefs') || '{}');
+    prefs = { ...prefs, ...saved, homeTypes: { ...prefs.homeTypes, ...(saved.homeTypes || {}) }, aliases: { ...(saved.aliases || {}) } };
+} catch (e) {}
+function savePrefs() { try { localStorage.setItem('ssot_prefs', JSON.stringify(prefs)); } catch (e) {} }
+
 // ============ UTILITÁRIOS ============
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-
 const alnum = (s) => norm(s).replace(/[^a-z0-9]/g, '');
 
 function fillIcons(root = document) {
@@ -127,9 +148,8 @@ function applyPrefs() {
     let t = prefs.theme;
     if (t === 'auto') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     document.documentElement.setAttribute('data-theme', t);
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'dark' ? '#101822' : '#2c3e50');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'dark' ? '#1f7a52' : '#33b97f');
     document.body.classList.toggle('compact', !!prefs.compact);
-    $('summary').classList.toggle('hidden', !prefs.showSummary);
 }
 
 function toArray(x) {
@@ -148,6 +168,22 @@ function colIndex(headers, keys) {
 }
 const cell = (r, keys) => { const i = colIndex(r.headers, keys); return i === -1 ? '' : String(r.rowData[i] ?? '').trim(); };
 
+// coluna da distância (nunca confunde com "km inicial"/"km final")
+function distIndex(headers) {
+    const ini = colIndex(headers, K_ODO_INI), fim = colIndex(headers, K_ODO_FIM);
+    const h = headers.map(norm);
+    for (const k of K_DIST) { const i = h.findIndex((x, idx) => x === k && idx !== ini && idx !== fim); if (i !== -1) return i; }
+    for (const k of K_DIST) { const i = h.findIndex((x, idx) => x.includes(k) && idx !== ini && idx !== fim); if (i !== -1) return i; }
+    return -1;
+}
+function percursoKm(r) {
+    const i = distIndex(r.headers);
+    const v = i === -1 ? 0 : num(r.rowData[i]);
+    if (v) return v;
+    const d = num(cell(r, K_ODO_FIM)) - num(cell(r, K_ODO_INI));
+    return d > 0 ? d : 0;
+}
+
 function num(v) {
     if (typeof v === 'number') return v;
     let s = String(v ?? '').replace(/[^\d,.\-]/g, '');
@@ -162,9 +198,8 @@ const dec = (n, d = 1) => (Number(n) || 0).toLocaleString('pt-BR', { minimumFrac
 function parseDate(d, t) {
     d = String(d || '').trim();
     if (!d) return 0;
-    let y, m, day;
-    let mt = d.match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (mt) { y = +mt[1]; m = +mt[2]; day = +mt[3]; }
+    let y, m, day, mt;
+    if ((mt = d.match(/^(\d{4})-(\d{2})-(\d{2})/))) { y = +mt[1]; m = +mt[2]; day = +mt[3]; }
     else if ((mt = d.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/))) { day = +mt[1]; m = +mt[2]; y = +mt[3]; if (y < 100) y += 2000; }
     else { const x = new Date(d).getTime(); return isNaN(x) ? 0 : x; }
     const [hh, mm] = String(t || '00:00').split(':').map(n => parseInt(n) || 0);
@@ -172,7 +207,8 @@ function parseDate(d, t) {
 }
 const fmtDate = (ts, raw) => ts ? new Date(ts).toLocaleDateString('pt-BR') : (raw || 'Sem data');
 const monthLabel = (ts) => ts ? new Date(ts).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }) : 'Sem data';
-const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const isoOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const todayISO = () => isoOf(new Date());
 const nowHM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
 let toastTimer;
@@ -182,14 +218,34 @@ function toast(msg, kind = '') {
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => t.classList.add('hidden'), 2800);
 }
-
 function showSyncError(msg) {
     const el = $('sync-error');
     el.textContent = msg; el.classList.remove('hidden');
     $('global-loading').classList.add('hidden');
 }
 
-// ============ AUTENTICAÇÃO ============
+// ============ NOME CURTO DO VEÍCULO ============
+const BRANDS = new Set(['fiat', 'volkswagen', 'vw', 'chevrolet', 'gm', 'ford', 'renault', 'citroen', 'peugeot', 'toyota', 'honda', 'hyundai', 'nissan',
+    'jeep', 'mitsubishi', 'kia', 'mercedes', 'mercedes-benz', 'bmw', 'audi', 'iveco', 'volvo', 'scania', 'man', 'yamaha', 'suzuki', 'chery', 'caoa', 'byd']);
+const TRIMS = new Set(['like', 'drive', 'attractive', 'fire', 'way', 'trekking', 'freedom', 'endurance', 'xsara', 'flex', 'mpi', 'turbo', 'tsi', 'tdi',
+    'diesel', 'gasolina', '8v', '16v', '4x4', '4x2', 'at', 'mt', 'aut', 'manual', 'sedan', 'hatch', 'lx', 'ex', 'exl', 'se', 'sl', 'sle', 'ltz', 'lt',
+    'ls', 'cd', 'ce', 'cs', 'std', 'basico', 'plus', 'premium', 'top', 'confort', 'comfort', 'new', 'novo', 'grand']);
+
+function autoShortName(v) {
+    const original = String(v.nome || v.placa || v.id || '').trim();
+    let name = original.replace(/\(.*?\)/g, ' ').replace(/\b[a-zA-Z]{3}-?\d[a-zA-Z0-9]\d{2}\b/g, ' ').replace(/[-–|\/,]/g, ' ');
+    const words = name.split(/\s+/).filter(Boolean);
+    if (!words.length) return original.toUpperCase() || 'Veículo';   // só tinha a placa
+    const keep = words.filter(w => { const n = norm(w); return !BRANDS.has(n) && !TRIMS.has(n) && !/^\d+([.,]\d+)?$/.test(n); });
+    const w = (keep[0] || words[0] || original);
+    return w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : 'Veículo';
+}
+const vName = (v) => (prefs.aliases[v.id] || '').trim() || autoShortName(v);
+const findVehicle = (id) => vehicles.find(v => v.id === id);
+const vehicleLabel = (id) => id === 'all' ? 'Todos os veículos' : (findVehicle(id) ? vName(findVehicle(id)) : id);
+const vehicleFromValue = (val) => vehicles.find(v => v.placa === val || v.id === val || norm(v.nome) === norm(val));
+
+// ============ AUTENTICAÇÃO E ACESSO ============
 let authToken = 0;
 
 const isGoogleOnly = (u) =>
@@ -200,28 +256,45 @@ function loginMsg(msg, info = false) {
     el.textContent = msg; el.classList.toggle('info', info); el.classList.remove('hidden');
 }
 
-// Login com Google só vale para quem já tem conta criada e aprovada no site principal (mesmo e-mail).
-// ATENÇÃO: estrutura assumida no banco -> nó "users" (por uid ou com campo "email"), campos "status"/"active".
-async function checkApproved(user) {
-    try {
-        let rec = null;
-        const byUid = await get(ref(db, 'users/' + user.uid));
-        if (byUid.exists()) rec = byUid.val();
+function userRole(rec) {
+    for (const k of ROLE_FIELDS) if (rec[k] != null && rec[k] !== '') return norm(rec[k]);
+    return '';
+}
+const isAdminRec = (rec) => rec.isAdmin === true || rec.admin === true || /admin/.test(userRole(rec));
+const isSetorRec = (rec) => /setor/.test(userRole(rec));
 
-        if (!rec && user.email) {
-            for (const mail of [...new Set([user.email, user.email.toLowerCase()])]) {
-                const q = await get(query(ref(db, 'users'), orderByChild('email'), equalTo(mail)));
-                if (q.exists()) { q.forEach(c => { if (!rec) rec = c.val(); }); }
-                if (rec) break;
-            }
+async function findUserRecord(user) {
+    const byUid = await get(ref(db, 'users/' + user.uid));
+    if (byUid.exists()) return { key: user.uid, rec: byUid.val() };
+    if (user.email) {
+        for (const mail of [...new Set([user.email, user.email.toLowerCase()])]) {
+            const q = await get(query(ref(db, 'users'), orderByChild('email'), equalTo(mail)));
+            let found = null;
+            if (q.exists()) q.forEach(c => { if (!found) found = { key: c.key, rec: c.val() }; });
+            if (found) return found;
         }
-        if (!rec || typeof rec !== 'object') return { ok: false, reason: 'notfound' };
+    }
+    return null;
+}
+
+// Regras: só entra quem tem cadastro aprovado no site principal (mesmo e-mail) e é
+// administrador ou usuário de SETOR. Usuário comum não entra.
+async function checkAccess(user) {
+    try {
+        const found = await findUserRecord(user);
+        if (!found || !found.rec || typeof found.rec !== 'object') return { ok: false, reason: 'notfound' };
+        const rec = found.rec;
         if (rec.email && norm(rec.email) !== norm(user.email)) return { ok: false, reason: 'notfound' };
 
         const st = norm(rec.status || rec.situacao || '');
         const blocked = rec.active === false || rec.blocked === true || rec.bloqueado === true ||
             ['pendente', 'recusado', 'recusada', 'rejeitado', 'bloqueado', 'inativo', 'negado', 'aguardando'].includes(st);
-        return blocked ? { ok: false, reason: 'pending' } : { ok: true };
+        if (blocked) return { ok: false, reason: 'pending' };
+
+        const admin = isAdminRec(rec);
+        if (!admin && !isSetorRec(rec)) return { ok: false, reason: 'role', role: userRole(rec) };
+        if (!admin && rec.appAccess === false) return { ok: false, reason: 'disabled' };
+        return { ok: true, admin, key: found.key };
     } catch (err) {
         console.error('[Acesso]', err);
         return { ok: false, reason: 'error' };
@@ -233,49 +306,60 @@ async function denyAccess(user, res) {
     if (user.metadata && user.metadata.creationTime === user.metadata.lastSignInTime) {
         try { await user.delete(); } catch (e) { console.warn(e); }
     }
+    const google = isGoogleOnly(user);
     try { await signOut(auth); } catch (e) {}
     $('login-screen').classList.remove('hidden');
     $('app-screen').classList.add('hidden');
-    if (res.reason === 'error') {
-        loginMsg('Não foi possível verificar seu acesso agora. Tente novamente ou entre com e-mail e senha.');
-        return;
+
+    const msgs = {
+        error: 'Não foi possível verificar seu acesso agora. Tente novamente em instantes.',
+        role: `Este aplicativo é exclusivo para usuários de setor e administradores. (Perfil: ${res.role || 'não identificado'})`,
+        disabled: 'Seu acesso ao aplicativo foi desativado por um administrador.',
+        pending: 'Seu cadastro ainda não foi aprovado pelo administrador.',
+        notfound: 'Não encontramos um cadastro aprovado com este e-mail.'
+    };
+    if (google && (res.reason === 'notfound' || res.reason === 'pending')) {
+        loginMsg(msgs[res.reason] + ' Redirecionando para solicitar acesso...');
+        setTimeout(() => { location.href = URL_REQUERIMENTO; }, 2200);
+    } else {
+        loginMsg(msgs[res.reason] || msgs.error);
     }
-    loginMsg('Esta conta Google ainda não tem acesso aprovado. Redirecionando para solicitar acesso...');
-    setTimeout(() => { location.href = URL_REQUERIMENTO; }, 2200);
 }
 
 onAuthStateChanged(auth, async (user) => {
     const my = ++authToken;
     if (!user) { endSession(); return; }
 
-    if (isGoogleOnly(user)) {
-        $('login-screen').classList.remove('hidden');
-        $('app-screen').classList.add('hidden');
-        loginMsg('Verificando seu acesso...', true);
-        const res = await checkApproved(user);
-        if (my !== authToken) return;
-        if (!res.ok) { await denyAccess(user, res); return; }
-    }
-    startSession(user);
+    $('login-screen').classList.remove('hidden');
+    $('app-screen').classList.add('hidden');
+    loginMsg('Verificando seu acesso...', true);
+
+    const res = await checkAccess(user);
+    if (my !== authToken) return;
+    if (!res.ok) { await denyAccess(user, res); return; }
+    startSession(user, res);
 });
 
-function startSession(user) {
+function startSession(user, access) {
     currentUser = user;
+    isAdmin = !!access.admin;
     $('login-error').classList.add('hidden');
     $('login-screen').classList.add('hidden');
     $('app-screen').classList.remove('hidden');
+    $('cfg-team-card').classList.toggle('hidden', !isAdmin);
     renderProfile(user);
     iniciarApp();
 }
 
 function endSession() {
-    currentUser = null;
+    currentUser = null; isAdmin = false;
     unsubscribers.forEach(u => { try { u(); } catch (e) {} });
     unsubscribers = [];
     appStarted = false;
     records = { abastecimentos: [], checklists: [], percursos: [], servicos: [] };
-    vehicles = [];
+    vehicles = []; team = [];
     Object.keys(loaded).forEach(k => loaded[k] = false);
+    $('cfg-team-card').classList.add('hidden');
     $('login-screen').classList.remove('hidden');
     $('app-screen').classList.add('hidden');
 }
@@ -284,10 +368,10 @@ function renderProfile(user) {
     const name = user.displayName || (user.email ? user.email.split('@')[0] : 'Usuário');
     $('cfg-name').textContent = name;
     $('cfg-email').textContent = user.email || '';
-    $('cfg-provider').textContent = isGoogleOnly(user) ? 'Conta Google' : 'E-mail e senha';
+    $('cfg-provider').textContent = (isAdmin ? 'Administrador · ' : 'Setor · ') + (isGoogleOnly(user) ? 'Google' : 'E-mail e senha');
     const av = $('cfg-avatar');
-    if (user.photoURL) { av.innerHTML = `<img src="${esc(user.photoURL)}" alt="" referrerpolicy="no-referrer">`; }
-    else { av.textContent = name.trim().charAt(0).toUpperCase() || '?'; }
+    if (user.photoURL) av.innerHTML = `<img src="${esc(user.photoURL)}" alt="" referrerpolicy="no-referrer">`;
+    else av.textContent = name.trim().charAt(0).toUpperCase() || '?';
 }
 
 function setupAuthUI() {
@@ -310,9 +394,8 @@ function setupAuthUI() {
         provider.setCustomParameters({ prompt: 'select_account' });
         $('login-error').classList.add('hidden');
         signInWithPopup(auth, provider).catch((err) => {
-            // Em celulares o popup costuma ser bloqueado: usa redirecionamento
             if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/cancelled-popup-request'].includes(err.code)) {
-                signInWithRedirect(auth, provider);
+                signInWithRedirect(auth, provider);   // celulares costumam bloquear popup
             } else if (err.code !== 'auth/popup-closed-by-user') {
                 loginMsg('Erro ao entrar com Google: ' + err.message);
             }
@@ -338,6 +421,7 @@ function iniciarApp() {
     }
     carregarVeiculos();
     carregarRegistros();
+    if (isAdmin) carregarEquipe();
 }
 
 function onDbError(what) {
@@ -350,7 +434,7 @@ function onDbError(what) {
     };
 }
 
-// ============ RENDER AGENDADO (evita travar com vários listeners) ============
+// Render agendado: vários listeners do Firebase viram uma única atualização de tela
 let renderTimer = null;
 function requestRender() {
     dirty = true; lastSync = new Date();
@@ -361,6 +445,7 @@ function requestRender() {
 // ============ VEÍCULOS ============
 let vehKeys = new Map();
 let vehiclesSynthesized = false;
+let vehSig = '';
 
 function carregarVeiculos() {
     const unsub = onValue(ref(db, 'fleet/veiculos'), (snap) => {
@@ -381,13 +466,13 @@ function carregarVeiculos() {
                 id: String(v.placa || id), placa: String(v.placa || id), nome: String(v.modelo || v.apelido || v.placa || 'Sem nome')
             }));
         }
+        vehicles.sort((a, b) => a.nome.localeCompare(b.nome));
         loaded.veiculos = true;
         requestRender();
     }, onDbError('veículos'));
     unsubscribers.push(unsub);
 }
 
-// Se a lista de veículos estiver vazia, monta a partir dos registros
 function ensureVehicles() {
     if (vehicles.length && !vehiclesSynthesized) return;
     const seen = new Map();
@@ -412,35 +497,45 @@ function resolveVehicleId(r) {
     const raw = alnum(r.vehicleRaw);
     if (raw) {
         if (vehKeys.has(raw)) return vehKeys.get(raw);
-        for (const [k, id] of vehKeys) if (k.length >= 5 && raw.includes(k)) return id;   // ex.: "Uno - ABC1234"
+        for (const [k, id] of vehKeys) if (k.length >= 5 && raw.includes(k)) return id;
     }
-    // última tentativa: qualquer célula da linha igual à placa/nome de um veículo
     for (const c of r.rowData) {
         const a = alnum(c);
         if (a.length >= 3 && vehKeys.has(a)) return vehKeys.get(a);
     }
     return null;
 }
+const resolveRecords = () => Object.values(records).forEach(list => list.forEach(r => { r.vid = resolveVehicleId(r); }));
 
-function resolveRecords() {
-    Object.values(records).forEach(list => list.forEach(r => { r.vid = resolveVehicleId(r); }));
+// ---- Seletor de veículo (topo) ----
+function renderVehiclePicker() { $('vp-name').textContent = vehicleLabel(currentVehicleId); }
+
+function renderVehicleSheet() {
+    const opt = (id, nome, sub) => `
+        <button class="vehicle-option ${currentVehicleId === id ? 'active' : ''}" data-vehicle="${esc(id)}">
+            <span><span class="vo-name">${esc(nome)}</span>${sub ? `<br><span class="vo-plate">${esc(sub)}</span>` : ''}</span>
+            <span class="vo-check">${ICONS.tick}</span>
+        </button>`;
+    $('vehicle-list').innerHTML = opt('all', 'Todos os veículos', `${vehicles.length} veículo(s)`) +
+        vehicles.map(v => opt(v.id, vName(v), v.placa !== '—' && norm(v.placa) !== norm(vName(v)) ? v.placa : '')).join('');
 }
 
-function renderVehicleBar() {
-    const bar = $('vehicle-bar');
-    const card = (id, nome, placa) => `
-        <button class="vehicle-card ${currentVehicleId === id ? 'active' : ''}" data-vehicle="${esc(id)}">
-            <span class="v-name">${esc(nome)}</span><span class="v-plate">${esc(placa)}</span>
-        </button>`;
-    bar.innerHTML = card('all', 'Todos', 'Frota') + vehicles.map(v => card(v.id, v.nome, v.placa)).join('');
+function selectVehicle(id) {
+    currentVehicleId = id;
+    try { localStorage.setItem('ssot_vehicle', id); } catch (e) {}
+    resetPaging();
+    renderVehiclePicker();
+    $('vehicle-sheet').classList.add('hidden');
+    renderActiveList();
+}
 
-    const sel = $('cfg-vehicle');
-    if (sel) {
-        sel.innerHTML = `<option value="last">Último usado</option><option value="all">Todos</option>` +
-            vehicles.map(v => `<option value="${esc(v.id)}">${esc(v.nome)} (${esc(v.placa)})</option>`).join('');
-        sel.value = prefs.defaultVehicle;
-        if (sel.value !== prefs.defaultVehicle) sel.value = 'last';
-    }
+function setupVehiclePicker() {
+    $('vehicle-picker').onclick = () => { renderVehicleSheet(); $('vehicle-sheet').classList.remove('hidden'); };
+    $('vehicle-sheet').querySelector('.action-sheet-overlay').onclick = () => $('vehicle-sheet').classList.add('hidden');
+    $('vehicle-list').addEventListener('click', (e) => {
+        const b = e.target.closest('.vehicle-option');
+        if (b) selectVehicle(b.dataset.vehicle);
+    });
 }
 
 // ============ REGISTROS ============
@@ -471,8 +566,6 @@ function buildRecord(tipo, index, headers, rowData) {
     r.ts = parseDate(r.date, r.time);
     return r;
 }
-
-const findVehicle = (id) => vehicles.find(v => v.id === id);
 const matchesVehicle = (r) => currentVehicleId === 'all' || r.vid === currentVehicleId;
 
 // ============ RENDERIZAÇÃO ============
@@ -482,64 +575,34 @@ function renderAll() {
         buildVehicleKeys();
         resolveRecords();
         if (vehicles.length && currentVehicleId !== 'all' && !vehicles.some(v => v.id === currentVehicleId)) currentVehicleId = 'all';
-        renderVehicleBar();
+        renderVehiclePicker();
+        renderVehicleConfig();
         dirty = false;
     }
     if (Object.values(loaded).every(Boolean)) $('global-loading').classList.add('hidden');
-    renderSummary();
     renderActiveList();
     renderStatus();
 }
 
 function renderActiveList() {
-    if (activeTab === 'historico') renderList('historico', currentFilter === 'all' ? null : currentFilter);
-    else if (activeTab === 'abastecimentos') renderList('abastecimentos', 'abastecimentos');
-    else if (activeTab === 'checklist') renderList('checklist', 'checklists');
+    if (activeTab === 'historico') {
+        const tipos = Object.keys(TYPE_META).filter(t => prefs.homeTypes[t]);
+        renderList('historico', tipos);
+    } else if (activeTab === 'abastecimentos') renderList('abastecimentos', ['abastecimentos']);
+    else if (activeTab === 'checklist') renderList('checklist', ['checklists']);
 }
-
 function resetPaging() { shown.historico = shown.abastecimentos = shown.checklist = PAGE; }
-
-function renderSummary() {
-    if (!prefs.showSummary) return;
-    const f = (t) => records[t].filter(matchesVehicle);
-    const abast = f('abastecimentos'), serv = f('servicos'), perc = f('percursos');
-
-    const litros = abast.reduce((s, r) => s + num(cell(r, ['litros'])), 0);
-    const gastoComb = abast.reduce((s, r) => s + num(cell(r, ['valor'])), 0);
-    const gastoServ = serv.reduce((s, r) => s + num(cell(r, ['valor'])), 0);
-    const kmPerc = perc.reduce((s, r) => s + num(cell(r, ['km'])), 0);
-
-    // Consumo médio (km/l) pelo odômetro dos abastecimentos de um único veículo
-    let consumo = null;
-    if (currentVehicleId !== 'all') {
-        const pts = abast.map(r => ({ ts: r.ts, km: num(cell(r, ['odometro'])), l: num(cell(r, ['litros'])) }))
-            .filter(p => p.km > 0 && p.l > 0).sort((a, b) => a.ts - b.ts);
-        if (pts.length >= 2) {
-            const dist = pts[pts.length - 1].km - pts[0].km;
-            const lit = pts.slice(1).reduce((s, p) => s + p.l, 0);
-            if (dist > 0 && lit > 0) consumo = dist / lit;
-        }
-    }
-
-    const stat = (l, v) => `<div class="stat"><div class="stat-label">${l}</div><div class="stat-value">${v}</div></div>`;
-    $('summary').innerHTML =
-        stat('Gasto total', brl(gastoComb + gastoServ)) +
-        stat('Combustível', `${dec(litros, 1)} L`) +
-        stat(consumo !== null ? 'Consumo médio' : 'KM em percursos', consumo !== null ? `${dec(consumo, 1)} km/l` : `${dec(kmPerc, 1)} km`) +
-        stat('Registros', dec(abast.length + serv.length + perc.length + f('checklists').length, 0));
-}
-
-function renderFilterChips() {
-    const opts = [['all', 'Todos'], ['abastecimentos', 'Abastecimentos'], ['percursos', 'Percursos'], ['servicos', 'Serviços'], ['checklists', 'Checklists']];
-    $('filter-chips').innerHTML = opts.map(([k, l]) => `<button class="chip ${currentFilter === k ? 'active' : ''}" data-filter="${k}">${l}</button>`).join('');
-}
 
 function recordSummary(r) {
     switch (r._type) {
         case 'percursos': {
             const o = cell(r, ['origem']) || '?', d = cell(r, ['destino']) || '?';
-            const km = cell(r, ['km']);
-            return { detail: `${o} → ${d}`, value: km ? `${dec(num(km), 1)} km` : '' };
+            const ini = cell(r, K_ODO_INI), fim = cell(r, K_ODO_FIM);
+            const km = percursoKm(r);
+            return {
+                detail: `${o} → ${d}` + (ini && fim ? ` • ${dec(num(ini), 1)} a ${dec(num(fim), 1)} km` : ''),
+                value: km ? `${dec(km, 1)} km` : ''
+            };
         }
         case 'abastecimentos': {
             const l = cell(r, ['litros']), v = cell(r, ['valor']), comb = cell(r, ['combustivel']);
@@ -552,49 +615,50 @@ function recordSummary(r) {
     }
 }
 
-// ---- Checklist: mostra TODOS os itens da linha ----
-const CHK_META = ['data', 'date', 'dia', 'hora', 'time', 'veiculo', 'placa', 'status', 'observacao', 'obs', 'id'];
+// ---- Checklist: TODAS as perguntas e respostas, sem cortar texto ----
+const CHK_META = ['data', 'date', 'dia', 'hora', 'time', 'veiculo', 'placa', 'status', 'observacao', 'observacoes', 'obs', 'id'];
 const CHK_GOOD = ['ok', 'sim', 'conforme', 'bom', 'boa', 'normal', 's', 'x', 'true', 'aprovado', 'regular'];
 const CHK_BAD = ['nao', 'ruim', 'problema', 'defeito', 'falha', 'n', 'false', 'reprovado', 'avariado', 'quebrado', 'vazando'];
 const kindOf = (v) => { const n = norm(v); return CHK_GOOD.includes(n) ? 'good' : CHK_BAD.includes(n) ? 'bad' : ''; };
+const QA_PREVIEW = 6;
 
 function checklistView(r) {
-    const chips = [];
+    const items = [];
     r.headers.forEach((h, i) => {
+        if (!h || CHK_META.includes(norm(h))) return;
         const v = String(r.rowData[i] ?? '').trim();
-        if (!v || CHK_META.includes(norm(h))) return;
-        chips.push({ h, v, k: kindOf(v) });
+        items.push({ q: h, a: v, k: kindOf(v) });
     });
     let status = cell(r, ['status']);
-    if (!status && chips.length) status = chips.some(c => c.k === 'bad') ? 'Problema' : 'OK';
-    const sk = kindOf(status) || (/atencao|aten/.test(norm(status)) ? 'warn' : '');
-    const obs = cell(r, ['observacao', 'obs']);
-    const MAX = 12;
-    const chipsHtml = chips.slice(0, MAX).map(c => `<span class="chk-chip ${c.k}">${esc(c.h)}: <b>${esc(c.v)}</b></span>`).join('') +
-        (chips.length > MAX ? `<span class="chk-chip">+${chips.length - MAX}</span>` : '');
-    return { status, sk, obs, chipsHtml };
+    if (!status && items.length) status = items.some(c => c.k === 'bad') ? 'Problema' : 'OK';
+    const sk = kindOf(status) || (/aten/.test(norm(status)) ? 'warn' : '');
+    return { items, status, sk, obs: cell(r, ['observacao', 'observacoes', 'obs']) };
 }
 
 function listItemHtml(r) {
     const meta = TYPE_META[r._type];
     const v = findVehicle(r.vid);
-    const vName = v ? v.nome : (r.vehicleRaw || 'Sem veículo');
+    const who = currentVehicleId === 'all' ? ` • ${esc(v ? vName(v) : (r.vehicleRaw || 'Sem veículo'))}` : '';
     const when = `${esc(fmtDate(r.ts, r.date))}${r.time ? ' ' + esc(r.time) : ''}`;
 
     if (r._type === 'checklists') {
         const c = checklistView(r);
+        const key = `${r._type}:${r._id}`;
+        const open = expandedChk.has(key);
+        const rows = (open ? c.items : c.items.slice(0, QA_PREVIEW)).map(it =>
+            `<div class="qa"><span class="qa-q">${esc(it.q)}</span><span class="qa-a ${it.a ? it.k : 'empty'}">${esc(it.a || '—')}</span></div>`).join('');
+        const toggle = c.items.length > QA_PREVIEW
+            ? `<button class="qa-toggle" data-toggle="${key}">${open ? 'Mostrar menos' : `Ver todas as ${c.items.length} perguntas`}</button>` : '';
         return `
             <div class="list-item tall" data-type="${r._type}" data-id="${r._id}">
-                <i class="ico ${meta.cls}">${ICONS[meta.icon]}</i>
-                <div class="item-main">
-                    <span class="item-title">${esc(meta.label)} • ${esc(vName)}</span>
-                    ${c.obs ? `<span class="item-detail">${esc(c.obs)}</span>` : ''}
-                    ${c.chipsHtml ? `<div class="chk-chips">${c.chipsHtml}</div>` : ''}
+                <div class="row-top">
+                    <i class="ico ${meta.cls}">${ICONS[meta.icon]}</i>
+                    <div class="item-main"><span class="item-title">${esc(meta.label)}${who}</span><span class="item-date">${when}</span></div>
+                    <div class="item-side">${c.status ? `<span class="badge ${c.sk}">${esc(c.status)}</span>` : ''}</div>
                 </div>
-                <div class="item-side">
-                    ${c.status ? `<span class="badge ${c.sk}">${esc(c.status)}</span>` : ''}
-                    <span class="item-date">${when}</span>
-                </div>
+                ${c.obs ? `<div class="qa-obs">${esc(c.obs)}</div>` : ''}
+                ${rows ? `<div class="qa-list">${rows}</div>` : ''}
+                ${toggle}
             </div>`;
     }
     const s = recordSummary(r);
@@ -602,7 +666,7 @@ function listItemHtml(r) {
         <div class="list-item" data-type="${r._type}" data-id="${r._id}">
             <i class="ico ${meta.cls}">${ICONS[meta.icon]}</i>
             <div class="item-main">
-                <span class="item-title">${esc(meta.label)} • ${esc(vName)}</span>
+                <span class="item-title">${esc(meta.label)}${who}</span>
                 <span class="item-detail">${esc(s.detail)}</span>
             </div>
             <div class="item-side">
@@ -612,20 +676,22 @@ function listItemHtml(r) {
         </div>`;
 }
 
-function renderList(containerId, tipo) {
+function renderList(containerId, tipos) {
     const container = $('list-' + containerId);
     if (!container) return;
 
-    let list = tipo ? records[tipo].filter(matchesVehicle) : Object.values(records).flat().filter(matchesVehicle);
-    list.sort((a, b) => b.ts - a.ts);
+    if (!tipos.length) {
+        container.innerHTML = '<p class="empty-msg">Nenhum tipo de registro selecionado.<br>Escolha em <strong>Config. › Tela principal</strong>.</p>';
+        return;
+    }
+    const all = tipos.flatMap(t => records[t]);
+    const list = all.filter(matchesVehicle).sort((a, b) => b.ts - a.ts);
 
     if (!list.length) {
         let hint = '';
-        if (currentVehicleId !== 'all') {
-            const total = tipo ? records[tipo].length : Object.values(records).flat().length;
-            const semVeiculo = (tipo ? records[tipo] : Object.values(records).flat()).filter(r => !r.vid).length;
-            if (total && semVeiculo) hint = `<br><small>${semVeiculo} registro(s) não puderam ser ligados a nenhum veículo. Toque em “Todos” para vê-los.</small>`;
-        }
+        const semVeiculo = all.filter(r => !r.vid).length;
+        if (currentVehicleId !== 'all' && all.length && semVeiculo)
+            hint = `<br><small>${semVeiculo} registro(s) não puderam ser ligados a nenhum veículo. Escolha “Todos os veículos” para vê-los.</small>`;
         container.innerHTML = `<p class="empty-msg">Nenhum registro encontrado.${hint}<br>Toque em <strong>+</strong> para adicionar.</p>`;
         return;
     }
@@ -644,29 +710,12 @@ function renderList(containerId, tipo) {
 function setupLists() {
     ['historico', 'abastecimentos', 'checklist'].forEach(id => {
         $('list-' + id).addEventListener('click', (e) => {
-            const more = e.target.closest('[data-more]');
-            if (more) { shown[id] += PAGE; renderActiveList(); return; }
+            const tg = e.target.closest('[data-toggle]');
+            if (tg) { const k = tg.dataset.toggle; expandedChk.has(k) ? expandedChk.delete(k) : expandedChk.add(k); renderActiveList(); return; }
+            if (e.target.closest('[data-more]')) { shown[id] += PAGE; renderActiveList(); return; }
             const item = e.target.closest('.list-item');
             if (item) abrirEdicao(item.dataset.type, +item.dataset.id);
         });
-    });
-    $('vehicle-bar').addEventListener('click', (e) => {
-        const b = e.target.closest('.vehicle-card');
-        if (!b) return;
-        currentVehicleId = b.dataset.vehicle;
-        try { localStorage.setItem('ssot_vehicle', currentVehicleId); } catch (err) {}
-        resetPaging();
-        renderVehicleBar();
-        renderSummary();
-        renderActiveList();
-    });
-    $('filter-chips').addEventListener('click', (e) => {
-        const b = e.target.closest('.chip');
-        if (!b) return;
-        currentFilter = b.dataset.filter;
-        resetPaging();
-        renderFilterChips();
-        renderActiveList();
     });
 }
 
@@ -697,22 +746,51 @@ function setupModal() {
 }
 
 function fieldHtml(f, idx, value) {
-    const common = `class="dynamic-input" data-field="${idx}" ${f.req ? 'required' : ''}`;
+    const role = f.role ? `data-role="${f.role}"` : '';
+    const common = `class="dynamic-input" data-field="${idx}" ${role} ${f.req ? 'required' : ''}`;
     let input;
     if (f.type === 'vehicle') {
         const opts = vehicles.map(v => {
             const val = v.placa !== '—' ? v.placa : v.id;
-            return `<option value="${esc(val)}" ${v.id === value || val === value ? 'selected' : ''}>${esc(v.nome)} (${esc(v.placa)})</option>`;
+            const extra = v.placa !== '—' && norm(v.placa) !== norm(vName(v)) ? ` · ${v.placa}` : '';
+            return `<option value="${esc(val)}" ${v.id === value || val === value ? 'selected' : ''}>${esc(vName(v) + extra)}</option>`;
         }).join('');
         input = `<select ${common}>${opts || '<option value="">Nenhum veículo cadastrado</option>'}</select>`;
     } else if (f.type === 'select') {
         input = `<select ${common}>${f.options.map(o => `<option ${norm(o) === norm(value) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
     } else if (f.type === 'textarea') {
         input = `<textarea ${common} rows="3">${esc(value)}</textarea>`;
+    } else if (f.type === 'calc') {
+        input = `<input type="text" readonly placeholder="Calculado automaticamente" value="${esc(value)}" ${common}>`;
     } else {
         input = `<input type="${f.type}" ${f.step ? `step="${f.step}"` : ''} ${f.type === 'number' ? 'inputmode="decimal"' : ''} value="${esc(value)}" ${common}>`;
     }
     return `<div class="form-group ${f.half ? 'half' : ''}"><label>${esc(f.label)}</label>${input}</div>`;
+}
+
+// Odômetro: distância = final − inicial (calculada na hora)
+function wireOdometer(root = document.getElementById('modal-fields')) {
+    const ini = root.querySelector('[data-role="odoIni"]');
+    const fim = root.querySelector('[data-role="odoFim"]');
+    const dist = root.querySelector('[data-role="dist"]');
+    if (!ini || !fim || !dist) return;
+    const upd = () => {
+        if (ini.value !== '' && fim.value !== '') {
+            const d = Math.round((num(fim.value) - num(ini.value)) * 10) / 10;
+            fim.setCustomValidity(d < 0 ? 'O odômetro final deve ser maior que o inicial' : '');
+            dist.value = d >= 0 ? String(d) : '';
+        } else { fim.setCustomValidity(''); dist.value = ''; }
+    };
+    ini.addEventListener('input', () => { ini.dataset.touched = '1'; upd(); });
+    fim.addEventListener('input', upd);
+    upd();
+}
+
+function lastOdometer(vid) {
+    let max = 0;
+    records.percursos.forEach(r => { if (r.vid === vid) max = Math.max(max, num(cell(r, K_ODO_FIM))); });
+    records.abastecimentos.forEach(r => { if (r.vid === vid) max = Math.max(max, num(cell(r, ['odometro']))); });
+    return max;
 }
 
 function abrirAdicao(tipo) {
@@ -720,7 +798,7 @@ function abrirAdicao(tipo) {
     $('modal-title').textContent = 'Novo ' + TYPE_META[tipo].label.toLowerCase();
     $('modal-delete-btn').classList.add('hidden');
 
-    const selected = findVehicle(currentVehicleId);
+    const selected = findVehicle(currentVehicleId) || vehicles[0];
     $('modal-fields').innerHTML = FIELDS[tipo].map((f, i) => {
         let val = '';
         if (f.def === 'today') val = todayISO();
@@ -728,6 +806,24 @@ function abrirAdicao(tipo) {
         if (f.type === 'vehicle' && selected) val = selected.placa !== '—' ? selected.placa : selected.id;
         return fieldHtml(f, i, val);
     }).join('');
+
+    if (tipo === 'percursos') {
+        wireOdometer();
+        // sugere o odômetro inicial = último odômetro conhecido do veículo
+        const root = $('modal-fields');
+        const ini = root.querySelector('[data-role="odoIni"]');
+        const sel = root.querySelector('select[data-field="2"]');
+        const suggest = () => {
+            if (!ini || ini.dataset.touched) return;
+            const v = vehicleFromValue(sel.value);
+            const last = v ? lastOdometer(v.id) : 0;
+            ini.value = last ? String(last) : '';
+            ini.dispatchEvent(new Event('input'));
+            delete ini.dataset.touched;
+        };
+        sel?.addEventListener('change', suggest);
+        suggest();
+    }
     $('dynamic-modal').classList.remove('hidden');
 }
 
@@ -738,6 +834,9 @@ function abrirEdicao(tipo, index) {
     $('modal-title').textContent = 'Editar ' + TYPE_META[tipo].label.toLowerCase();
     $('modal-delete-btn').classList.remove('hidden');
 
+    const iIni = colIndex(r.headers, K_ODO_INI), iFim = colIndex(r.headers, K_ODO_FIM), iDist = distIndex(r.headers);
+    const hasOdo = tipo === 'percursos' && iIni !== -1 && iFim !== -1 && iDist !== -1;
+
     $('modal-fields').innerHTML = r.headers.map((h, i) => {
         const hn = norm(h);
         const raw = String(r.rowData[i] ?? '');
@@ -745,23 +844,25 @@ function abrirEdicao(tipo, index) {
         if (['data', 'date', 'dia'].includes(hn)) {
             type = 'date';
             const ts = parseDate(raw);
-            if (ts) { const d = new Date(ts); val = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; } else val = '';
+            val = ts ? isoOf(new Date(ts)) : '';
         } else if (['hora', 'time'].includes(hn)) type = 'time';
 
+        const role = hasOdo ? (i === iIni ? 'odoIni' : i === iFim ? 'odoFim' : i === iDist ? 'dist' : '') : '';
         const long = type === 'text' && (raw.length > 40 || raw.includes('\n'));
+        const attrs = `class="dynamic-input" data-col="${i}" ${role ? `data-role="${role}"` : ''} ${role === 'dist' ? 'readonly' : ''}`;
         const field = long
-            ? `<textarea class="dynamic-input" data-col="${i}" rows="3">${esc(raw)}</textarea>`
-            : `<input type="${type}" class="dynamic-input" data-col="${i}" value="${esc(val)}">`;
+            ? `<textarea ${attrs} rows="3">${esc(raw)}</textarea>`
+            : `<input type="${type}" ${role && role !== 'dist' ? 'inputmode="decimal"' : ''} ${attrs} value="${esc(val)}">`;
         const half = type !== 'text' || raw.length <= 14;
-        return `<div class="form-group ${half ? 'half' : ''}"><label>${esc(h)}</label>${field}</div>`;
+        return `<div class="form-group ${half ? 'half' : ''}"><label class="${h.length > 28 ? 'long-label' : ''}">${esc(h)}</label>${field}</div>`;
     }).join('');
+
+    if (hasOdo) wireOdometer();
     $('dynamic-modal').classList.remove('hidden');
 }
 
 // ============ SALVAR / EXCLUIR ============
-function writeNode(tipo, headers, rows) {
-    return update(ref(db, NODES[tipo]), { headers, rows });
-}
+const writeNode = (tipo, headers, rows) => update(ref(db, NODES[tipo]), { headers, rows });
 
 async function salvar() {
     const btn = $('modal-save-btn');
@@ -779,8 +880,8 @@ async function salvar() {
             const row = headers.map(() => '');
             inputs.forEach(inp => {
                 const f = defs[+inp.dataset.field];
-                let i = colIndex(headers, f.keys);
-                if (i === -1) { headers.push(f.label); rows.forEach(r => r.push('')); row.push(''); i = headers.length - 1; }
+                let i = f.role === 'dist' ? distIndex(headers) : colIndex(headers, f.keys);
+                if (i === -1) { headers.push(f.label); rows.forEach(rw => rw.push('')); row.push(''); i = headers.length - 1; }
                 row[i] = inp.value;
             });
             rows.push(row);
@@ -832,15 +933,88 @@ function setupNavegacao() {
     });
 }
 
+// ============ EQUIPE (somente administradores) ============
+function carregarEquipe() {
+    const unsub = onValue(ref(db, 'users'), (snap) => {
+        team = [];
+        snap.forEach(c => {
+            const v = c.val();
+            if (!v || typeof v !== 'object') return;
+            team.push({
+                key: c.key,
+                name: v.name || v.nome || v.displayName || '(sem nome)',
+                email: v.email || '',
+                admin: isAdminRec(v),
+                setor: isSetorRec(v),
+                appAccess: v.appAccess !== false,
+                self: c.key === currentUser?.uid
+            });
+        });
+        const rank = (m) => m.admin ? 0 : m.setor ? 1 : 2;
+        team.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+        renderTeam();
+    }, (err) => {
+        console.error('[Equipe]', err);
+        $('team-list').innerHTML = '<p class="hint">Não foi possível carregar a equipe (verifique as regras do banco).</p>';
+    });
+    unsubscribers.push(unsub);
+}
+
+function renderTeam() {
+    const eligible = team.filter(m => m.admin || m.setor);
+    $('team-count').textContent = eligible.length;
+    if (!team.length) { $('team-list').innerHTML = '<p class="hint">Nenhum usuário encontrado.</p>'; return; }
+    $('team-list').innerHTML = team.map(m => {
+        const tag = m.admin ? '<span class="role-tag admin">Administrador</span>'
+            : m.setor ? '<span class="role-tag setor">Setor</span>' : '<span class="role-tag">Usuário comum · sem acesso</span>';
+        const canToggle = m.setor && !m.admin && !m.self;
+        return `
+            <div class="team-row">
+                <div class="team-avatar">${esc((m.name || '?').charAt(0).toUpperCase())}</div>
+                <div class="team-info"><div class="team-name">${esc(m.name)}</div><div class="team-mail">${esc(m.email)}</div>${tag}</div>
+                ${m.admin || m.setor ? `<input type="checkbox" class="switch" data-team="${esc(m.key)}" ${m.appAccess ? 'checked' : ''} ${canToggle ? '' : 'disabled'} aria-label="Acesso ao app">` : ''}
+            </div>`;
+    }).join('');
+}
+
+function setupTeam() {
+    $('team-list').addEventListener('change', async (e) => {
+        const sw = e.target.closest('[data-team]');
+        if (!sw) return;
+        try {
+            await update(ref(db, 'users/' + sw.dataset.team), { appAccess: sw.checked });
+            toast(sw.checked ? 'Acesso ao app liberado' : 'Acesso ao app bloqueado', 'success');
+        } catch (err) {
+            sw.checked = !sw.checked;
+            toast('Não foi possível alterar: ' + (err.message || err), 'error');
+        }
+    });
+}
+
 // ============ CONFIGURAÇÕES ============
 function renderStatus() {
-    const online = navigator.onLine;
     const net = $('cfg-net');
-    net.textContent = online ? 'Online' : 'Offline';
-    net.className = 'info-value ' + (online ? 'online' : 'offline');
+    net.textContent = navigator.onLine ? 'Online' : 'Offline';
+    net.className = 'info-value ' + (navigator.onLine ? 'online' : 'offline');
     $('cfg-sync').textContent = lastSync ? lastSync.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—';
     $('cfg-version').textContent = 'v' + APP_VERSION;
     $('cfg-count').textContent = dec(Object.values(records).reduce((s, l) => s + l.length, 0), 0);
+}
+
+function renderVehicleConfig() {
+    const sig = vehicles.map(v => v.id + v.nome).join('|');
+    const sel = $('cfg-vehicle');
+    sel.innerHTML = `<option value="last">Último usado</option><option value="all">Todos os veículos</option>` +
+        vehicles.map(v => `<option value="${esc(v.id)}">${esc(vName(v))}</option>`).join('');
+    sel.value = prefs.defaultVehicle;
+    if (sel.value !== prefs.defaultVehicle) sel.value = 'last';
+
+    if (sig === vehSig) return;   // não refaz os campos de nome enquanto a pessoa digita
+    vehSig = sig;
+    $('alias-list').innerHTML = vehicles.map(v => `
+        <div class="alias-row"><small>${esc(v.nome)}${v.placa !== '—' ? ' · ' + esc(v.placa) : ''}</small>
+        <input type="text" maxlength="24" data-alias="${esc(v.id)}" placeholder="${esc(autoShortName(v))}" value="${esc(prefs.aliases[v.id] || '')}"></div>`).join('')
+        || '<p class="hint">Nenhum veículo cadastrado.</p>';
 }
 
 async function refreshApp() {
@@ -857,12 +1031,26 @@ async function refreshApp() {
 function setupConfiguracoes() {
     $('cfg-theme').value = prefs.theme;
     $('cfg-compact').checked = !!prefs.compact;
-    $('cfg-summary').checked = !!prefs.showSummary;
+    document.querySelectorAll('[data-home]').forEach(cb => {
+        cb.checked = !!prefs.homeTypes[cb.dataset.home];
+        cb.onchange = () => { prefs.homeTypes[cb.dataset.home] = cb.checked; savePrefs(); resetPaging(); renderActiveList(); };
+    });
 
     $('cfg-theme').onchange = (e) => { prefs.theme = e.target.value; savePrefs(); applyPrefs(); };
     $('cfg-compact').onchange = (e) => { prefs.compact = e.target.checked; savePrefs(); applyPrefs(); };
-    $('cfg-summary').onchange = (e) => { prefs.showSummary = e.target.checked; savePrefs(); applyPrefs(); if (prefs.showSummary) renderSummary(); };
     $('cfg-vehicle').onchange = (e) => { prefs.defaultVehicle = e.target.value; savePrefs(); toast('Preferência salva', 'success'); };
+    $('alias-list').addEventListener('change', (e) => {
+        const inp = e.target.closest('[data-alias]');
+        if (!inp) return;
+        const val = inp.value.trim();
+        if (val) prefs.aliases[inp.dataset.alias] = val; else delete prefs.aliases[inp.dataset.alias];
+        savePrefs();
+        renderVehiclePicker(); renderVehicleSheet(); renderActiveList();
+        const sel = $('cfg-vehicle'); const cur = sel.value;
+        sel.innerHTML = `<option value="last">Último usado</option><option value="all">Todos os veículos</option>` +
+            vehicles.map(v => `<option value="${esc(v.id)}">${esc(vName(v))}</option>`).join('');
+        sel.value = cur;
+    });
     $('cfg-refresh').onclick = refreshApp;
 
     window.addEventListener('online', renderStatus);
@@ -886,13 +1074,14 @@ function setupConfiguracoes() {
 function init() {
     fillIcons();
     applyPrefs();
-    renderFilterChips();
     setupAuthUI();
     setupNavegacao();
     setupLists();
+    setupVehiclePicker();
     setupActionSheet();
     setupModal();
     setupConfiguracoes();
+    setupTeam();
     renderStatus();
 }
 init();
