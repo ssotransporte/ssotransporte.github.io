@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#2c3e50">
+  <meta name="theme-color" content="#33b97f">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <title>SSO - Transporte</title>
@@ -59,11 +59,16 @@
       </button>
     </header>
 
-    <!-- Hero: seletor de veículo + resumo -->
+    <!-- Veículo selecionado (toque para trocar) -->
     <section class="hero">
-      <div class="hero-label">Veículo</div>
-      <div id="vehicle-bar" class="vehicle-bar"></div>
-      <div id="summary" class="summary"></div>
+      <button id="vehicle-picker" class="vehicle-picker" type="button" aria-label="Trocar veículo">
+        <span class="vp-ico" data-icon="car"></span>
+        <span class="vp-text">
+          <span class="vp-label">Veículo</span>
+          <span class="vp-name" id="vp-name">Todos os veículos</span>
+        </span>
+        <span class="vp-chev" data-icon="chevdown"></span>
+      </button>
     </section>
 
     <main class="main-content">
@@ -74,7 +79,6 @@
       <div id="sync-error" class="alert-error hidden"></div>
 
       <section id="tab-historico" class="tab-panel active">
-        <div id="filter-chips" class="filter-chips"></div>
         <div class="list-container" id="list-historico"></div>
       </section>
 
@@ -98,6 +102,31 @@
             </div>
           </div>
 
+          <!-- Somente administradores -->
+          <div class="settings-card hidden" id="cfg-team-card">
+            <h3><i class="cfg-ico" data-icon="users"></i> Equipe <span class="count-pill" id="team-count">0</span></h3>
+            <small class="hint" style="margin:-6px 0 8px">Defina quem do setor pode usar o aplicativo. Usuários comuns não conseguem entrar.</small>
+            <div id="team-list" class="team-list"><p class="hint">Carregando equipe...</p></div>
+          </div>
+
+          <div class="settings-card">
+            <h3><i class="cfg-ico" data-icon="list"></i> Tela principal</h3>
+            <small class="hint" style="margin:-6px 0 4px">Escolha o que aparece na tela inicial.</small>
+            <label class="switch-row"><span><strong>Abastecimentos</strong></span><input type="checkbox" class="switch" data-home="abastecimentos"></label>
+            <label class="switch-row"><span><strong>Percursos</strong></span><input type="checkbox" class="switch" data-home="percursos"></label>
+            <label class="switch-row"><span><strong>Serviços</strong></span><input type="checkbox" class="switch" data-home="servicos"></label>
+            <label class="switch-row"><span><strong>Checklists</strong></span><input type="checkbox" class="switch" data-home="checklists"></label>
+          </div>
+
+          <div class="settings-card">
+            <h3><i class="cfg-ico" data-icon="car"></i> Veículos</h3>
+            <label class="field-label" for="cfg-vehicle">Veículo ao abrir o app</label>
+            <select id="cfg-vehicle"></select>
+            <label class="field-label">Nome curto de cada veículo</label>
+            <div id="alias-list" class="alias-list"></div>
+            <small class="hint">Deixe em branco para o app abreviar sozinho (ex.: “Mobi Like” vira “Mobi”).</small>
+          </div>
+
           <div class="settings-card">
             <h3><i class="cfg-ico" data-icon="palette"></i> Aparência</h3>
             <label class="field-label" for="cfg-theme">Tema</label>
@@ -110,16 +139,6 @@
               <span><strong>Lista compacta</strong><small>Cartões menores para ver mais registros</small></span>
               <input type="checkbox" id="cfg-compact" class="switch">
             </label>
-            <label class="switch-row">
-              <span><strong>Mostrar resumo no topo</strong><small>Gasto total, litros, consumo e registros</small></span>
-              <input type="checkbox" id="cfg-summary" class="switch">
-            </label>
-          </div>
-
-          <div class="settings-card">
-            <h3><i class="cfg-ico" data-icon="car"></i> Veículo</h3>
-            <label class="field-label" for="cfg-vehicle">Veículo ao abrir o app</label>
-            <select id="cfg-vehicle"></select>
             <small class="hint">As preferências ficam salvas neste aparelho.</small>
           </div>
 
@@ -187,6 +206,16 @@
           <button class="action-item" data-action="checklist"><i class="ico ico-check" data-icon="check"></i><span>Checklist</span></button>
         </div>
         <button class="btn btn-secondary" id="action-cancel">Cancelar</button>
+      </div>
+    </div>
+
+    <!-- Escolha de veículo -->
+    <div id="vehicle-sheet" class="action-sheet hidden">
+      <div class="action-sheet-overlay"></div>
+      <div class="action-sheet-panel">
+        <div class="sheet-grabber"></div>
+        <div class="action-sheet-header">Escolha o veículo</div>
+        <div id="vehicle-list" class="vehicle-list"></div>
       </div>
     </div>
 
