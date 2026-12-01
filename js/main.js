@@ -9,9 +9,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getDatabase, get, ref, set, push } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-// 🔽 NOVO v20.2: App Check (reCAPTCHA v3)
-import { initializeAppCheck, ReCaptchaV3Provider } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app-check.js";
-
 import { firebaseConfig } from './firebase-config.js';
 import {
     TAB_TITLES, TAB_SUBTITLES, ROLE_LABELS, ADMIN_ROLES,
@@ -57,10 +54,6 @@ let _fleetCurrentTab = 'viagens';
 let _routerActive = false;
 
 const AREA_KEY = 'ssot_area_';
-
-// 🔽 NOVO v20.2: Site Key pública do reCAPTCHA v3 (App Check)
-const RECAPTCHA_SITE_KEY = '6LdT8ikuAAAAAD9gymlGt5UZG1pDvYg-IDXXrU2c';
-
 // ============================================================
 // ROUTER
 // ============================================================
@@ -194,73 +187,6 @@ window.addEventListener('hashchange', () => applyRouteFromHash());
 function init() {
     console.log(`[SSOT] Inicializando v${APP_VERSION}...`);
     app = initializeApp(firebaseConfig);
-
-    // ========================================================
-    // 🔽 NOVO v20.2: Firebase App Check (reCAPTCHA v3)
-    // ========================================================
-    // Ativa em produção (GitHub Pages). Em localhost usa debug token
-    // (caso você queira testar localmente — gere o token em
-    //  Firebase Console → App Check → Apps → Web → Gerenciar tokens de depuração
-    //  e substitua 'SEU_DEBUG_TOKEN_AQUI' abaixo).
-    try {
-        if (
-            location.hostname === 'localhost' ||
-            location.hostname === '127.0.0.1' ||
-            location.hostname === ''
-        ) {
-            // Ambiente de desenvolvimento — habilita modo debug
-            // self.FIREBASE_APPCHECK_DEBUG_TOKEN = 'SEU_DEBUG_TOKEN_AQUI';
-            self.FIREBASE_APPCHECK_DEBUG_TOKEN = true; // gera token automático no console
-        }
-
-        initializeAppCheck(app, {
-            provider: new ReCaptchaV3Provider(RECAPTCHA_SITE_KEY),
-            isTokenAutoRefreshEnabled: true
-        });
-        console.log('[SSOT] App Check inicializado (reCAPTCHA v3).');
-    } catch (e) {
-        console.warn('[SSOT] App Check falhou ao inicializar:', e);
-    }
-
-    db = getDatabase(app);
-    auth = getAuth(app);
-    window._db = db;
-
-    Signups.setSignupsContext(db, null, false);
-    window._addHistoryInternal = (action, num, details) => History.addHistory(action, num, details).catch(() => {});
-    window._getUsersForNotif = () => Users.getUsers();
-
-    const params = new URLSearchParams(window.location.search);
-    const reqId = params.get('request');
-    if (reqId) _pendingDeepLink = reqId;
-
-    applyMenuLayout(getMenuLayout());
-
-    Settings.setupServices();
-    updateNetworkStatus();
-    setupEventListeners();
-    setupGlobalExports();
-    setupFormTabs();
-    setupUsersTabs();
-    setupMobileSidebar();
-    setupScrollLock();
-
-    const safetyTimeout = setTimeout(() => {
-        const loading = document.getElementById('conn-loading');
-        if (loading && !loading.classList.contains('hidden')) {
-            loading.classList.add('hidden');
-            document.getElementById('login-page').classList.remove('hidden');
-        }
-    }, FIREBASE_LOAD_TIMEOUT);
-
-    onAuthStateChanged(auth, async (user) => {
-        clearTimeout(safetyTimeout);
-        if (_loginInProgress) return;
-        if (_enterSystemDone && user && currentUser && currentUser.uid === user.uid) return;
-        if (user) await handleUserLoggedIn(user);
-        else handleUserLoggedOut();
-    });
-}
 
 // ============================================================
 // SCROLL LOCK — bloqueia scroll do body quando overlay estiver ativo
