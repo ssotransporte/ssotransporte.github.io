@@ -1,18 +1,16 @@
+// ============================================================
+// SSOT Mobile - app.js (Sem App Check)
+// ============================================================
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getDatabase, ref, onValue, update, get } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 import {
     getAuth, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, getRedirectResult,
     GoogleAuthProvider, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-import { initializeAppCheck, ReCaptchaV3Provider } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app-check.js";
-import { firebaseConfig, RECAPTCHA_SITE_KEY } from './firebase-config.js';
+
+import { firebaseConfig } from './firebase-config.js';
 
 const app = initializeApp(firebaseConfig);
-try {
-    if (['localhost', '127.0.0.1'].includes(location.hostname)) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
-    initializeAppCheck(app, { provider: new ReCaptchaV3Provider(RECAPTCHA_SITE_KEY), isTokenAutoRefreshEnabled: true });
-} catch (e) { console.error('[AppCheck]', e); }
-
 const db = getDatabase(app);
 const auth = getAuth(app);
 
@@ -29,7 +27,6 @@ let dirty = true;
 let lastSync = null;
 
 const APP_VERSION = '1.2';
-const URL_REQUERIMENTO = 'https://ssotransporte.github.io/requerimento.html';
 
 const ICONS = {
     fuel: '<svg viewBox="0 0 24 24"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M3 21h12"/><path d="M7 9h4"/><path d="M14 8h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V9l-3-3"/></svg>',
@@ -62,7 +59,6 @@ const TYPE_META = {
     checklists:     { label: 'Checklist',     icon: 'check', cls: 'ico-check' }
 };
 
-// Configuração dos campos do formulário
 const FIELDS = {
     abastecimentos: [
         { label: 'Data', type: 'date', keys: ['data', 'date'], def: 'today', req: true, half: true },
@@ -106,12 +102,10 @@ const alnum = (s) => norm(s).replace(/[^a-z0-9]/g, '');
 
 function fillIcons() { document.querySelectorAll('[data-icon]').forEach(el => { if (!el.firstChild) el.innerHTML = ICONS[el.dataset.icon] || ''; }); }
 
-// Abreviação do nome do veículo (MOBI LIKE -> MOBI, XSARA PICASSO -> PICASSO)
 function formatVehicleName(name) {
     if (!name || name === 'Sem nome' || name === 'Todos') return name;
     const words = name.trim().split(/\s+/);
     if (words.length === 1) return name;
-    // Remove sufixos comuns ou pega a palavra mais representativa
     const ignore = ['LIKE', 'CROSS', 'WAY', 'ACTIVE', 'DRIVE'];
     const filtered = words.filter(w => !ignore.includes(w.toUpperCase()));
     if (filtered.length > 1 && filtered[0].toUpperCase() === 'XSARA') return filtered[1]; 
@@ -171,14 +165,13 @@ function toast(msg, kind = '') {
     toastTimer = setTimeout(() => t.classList.add('hidden'), 2800);
 }
 
-// ============ AUTENTICAÇÃO RESTRITA (Admin/Setor) ============
+// ============ AUTENTICAÇÃO RESTRITA ============
 let authToken = 0;
 function loginMsg(msg, info = false) {
     const el = $('login-error');
     el.textContent = msg; el.classList.toggle('info', info); el.classList.remove('hidden');
 }
 
-// Verifica no banco de dados se o usuário é admin/setor
 async function checkUserRole(user) {
     try {
         const snap = await get(ref(db, 'users/' + user.uid));
@@ -188,7 +181,6 @@ async function checkUserRole(user) {
                 return { ok: true, role: data.role };
             }
         }
-        // Se não achar pelo UID, tenta pelo email (padrão SSOT)
         const usersSnap = await get(ref(db, 'users'));
         if (usersSnap.exists()) {
             const users = usersSnap.val();
@@ -260,7 +252,6 @@ function renderProfile(user, role) {
     if (user.photoURL) { av.innerHTML = `<img src="${esc(user.photoURL)}" alt="" referrerpolicy="no-referrer">`; }
     else { av.textContent = name.trim().charAt(0).toUpperCase() || '?'; }
 
-    // Exibe configurações de equipe apenas para gestores
     $('team-settings-card').classList.remove('hidden');
 }
 
@@ -466,7 +457,6 @@ function recordSummary(r) {
     }
 }
 
-// Checklist: exibe todas as colunas sem cortar
 function checklistView(r) {
     const chips = [];
     const ignore = ['data', 'date', 'hora', 'time', 'veiculo', 'placa', 'status', 'observacao', 'obs', 'id'];
@@ -529,7 +519,6 @@ function renderList(containerId, tipo) {
 
     let list = tipo ? records[tipo].filter(matchesVehicle) : Object.values(records).flat().filter(matchesVehicle);
     
-    // Filtro de Tela Inicial
     if (containerId === 'historico') {
         list = list.filter(r => {
             if (r._type === 'abastecimentos') return prefs.showAbast;
@@ -564,7 +553,6 @@ function setupLists() {
         });
     });
 
-    // Eventos do Seletor de Veículo
     $('current-vehicle-btn').addEventListener('click', () => $('vehicle-sheet').classList.remove('hidden'));
     $('vehicle-sheet-cancel').addEventListener('click', () => $('vehicle-sheet').classList.add('hidden'));
     $('vehicle-sheet').querySelector('.action-sheet-overlay').addEventListener('click', () => $('vehicle-sheet').classList.add('hidden'));
@@ -625,7 +613,6 @@ function fieldHtml(f, idx, value) {
     return `<div class="form-group ${f.half ? 'half' : ''}"><label>${esc(f.label)}</label>${input}</div>`;
 }
 
-// Gerencia o cálculo de KM no percurso
 function attachPercursoListeners() {
     const inputs = document.querySelectorAll('#modal-fields .dynamic-input');
     let odoStart = null, odoEnd = null, kmInput = null;
@@ -779,7 +766,6 @@ function setupConfiguracoes() {
     $('cfg-theme').onchange = (e) => { prefs.theme = e.target.value; savePrefs(); applyPrefs(); };
     $('cfg-compact').onchange = (e) => { prefs.compact = e.target.checked; savePrefs(); applyPrefs(); };
     
-    // Toggles da tela inicial
     $('cfg-show-abast').onchange = (e) => { prefs.showAbast = e.target.checked; savePrefs(); renderActiveList(); };
     $('cfg-show-perc').onchange = (e) => { prefs.showPerc = e.target.checked; savePrefs(); renderActiveList(); };
     $('cfg-show-serv').onchange = (e) => { prefs.showServ = e.target.checked; savePrefs(); renderActiveList(); };
