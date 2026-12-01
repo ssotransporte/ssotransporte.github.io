@@ -103,20 +103,28 @@
             border-bottom: 1px solid var(--zinc-200);
             background: #ffffff;
         }
-        
-        /* ALTERAÇÃO AQUI: Logo sem fundo, tamanho aumentado */
         .req-logo {
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            margin-bottom: 8px;
+            width: 44px;
+            height: 44px;
+            border-radius: var(--radius-md);
+            background: var(--zinc-900);
+            color: #ffffff;
+            margin-bottom: 10px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+            position: relative;
         }
-        .req-logo img {
-            width: 56px;
-            height: 56px;
-            object-fit: contain;
+        .req-logo::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: inherit;
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, transparent 50%);
+            pointer-events: none;
         }
-        
+        .req-logo .si { width: 20px; height: 20px; }
         .req-header h1 {
             font-size: 19px;
             font-weight: 650;
@@ -647,9 +655,10 @@
             .req-header {
                 padding: 18px 18px 14px;
             }
-            .req-logo img {
-                width: 48px;
-                height: 48px;
+            .req-logo {
+                width: 40px;
+                height: 40px;
+                margin-bottom: 8px;
             }
             .req-header h1 { font-size: 17px; }
             .req-header p { font-size: 12px; }
@@ -697,6 +706,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
     <symbol id="i-arrow-left" viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></symbol>
     <symbol id="i-arrow-right" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></symbol>
+    <symbol id="i-user-plus" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></symbol>
     <symbol id="i-user" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
     <symbol id="i-building" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20"/><path d="M9 22v-4h6v4M9 6h.01M15 6h.01M9 10h.01M15 10h.01M9 14h.01M15 14h.01"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
@@ -718,7 +728,7 @@
         <!-- HEADER -->
         <header class="req-header">
             <div class="req-logo" aria-hidden="true">
-                <img src="favicon.ico" alt="SSOT">
+                <svg class="si"><use href="#i-user-plus"/></svg>
             </div>
             <h1>Solicitar Cadastro</h1>
             <p>Sistema de Solicitações e Operações de Transporte</p>
@@ -1060,7 +1070,20 @@ document.getElementById('btn-submit')?.addEventListener('click', async () => {
     updateProgress('loading');
 
     try {
-        // 1) Verifica solicitação pendente em /signups
+        // 1) Verifica e-mail em /users
+        const usersSnap = await get(ref(_db, 'users'));
+        let existsInUsers = false;
+        if (usersSnap.exists()) {
+            usersSnap.forEach(child => {
+                const u = child.val();
+                if (u && u.email && u.email.toLowerCase() === state.data.email) existsInUsers = true;
+            });
+        }
+        if (existsInUsers) {
+            throw new Error('Este e-mail já está cadastrado no sistema. Faça login ou recupere sua senha.');
+        }
+
+        // 2) Verifica solicitação pendente em /signups
         const signupsSnap = await get(ref(_db, 'signups'));
         let existsPending = false;
         if (signupsSnap.exists()) {
@@ -1075,10 +1098,10 @@ document.getElementById('btn-submit')?.addEventListener('click', async () => {
             throw new Error('Você já tem uma solicitação pendente. Aguarde a análise do administrador.');
         }
 
-        // 2) Gera código único de acompanhamento
+        // 3) Gera código único de acompanhamento
         state.trackingCode = generateTrackingCode();
 
-        // 3) Salva no Firebase
+        // 4) Salva no Firebase
         const newRef = push(ref(_db, 'signups'));
         await set(newRef, {
             nome: state.data.nome,
@@ -1094,14 +1117,14 @@ document.getElementById('btn-submit')?.addEventListener('click', async () => {
             timestamp: new Date().toISOString()
         });
 
-        // 4) Garante que "Quase lá..." apareça por pelo menos 1.5s
+        // 5) Garante que "Quase lá..." apareça por pelo menos 1.5s
         const elapsed = Date.now() - startTime;
         const minDuration = 1500;
         if (elapsed < minDuration) {
             await new Promise(r => setTimeout(r, minDuration - elapsed));
         }
 
-        // 5) Mostra sucesso
+        // 6) Mostra sucesso
         document.getElementById('req-code-value').textContent = state.trackingCode;
         document.getElementById('btn-track').href = `acompanhar.html?codigo=${encodeURIComponent(state.trackingCode)}`;
         showStep('success');

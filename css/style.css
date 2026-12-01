@@ -1991,29 +1991,28 @@ textarea.form-control { resize: vertical; min-height: 70px; line-height: 1.5; }
 /* ============================================================
    28. LOADING / SCROLLBAR / TABS
    ============================================================ */
-/* v20.0 — loading com fundo branco */
 .conn-loading {
     position: fixed;
     inset: 0;
-    background: #ffffff;
-    background-image: none;
+    background: #2c3e50;
+    background-image: linear-gradient(180deg, #1a252f 0%, #2c3e50 100%);
     display: flex;
     justify-content: center;
     align-items: center;
     z-index: 9999;
 }
-.loading-content { display: flex; flex-direction: column; align-items: center; gap: 12px; color: #2c3e50; }
-.loading-logo { color: #2c3e50; margin-bottom: 10px; animation: float 2s ease-in-out infinite; }
+.loading-content { display: flex; flex-direction: column; align-items: center; gap: 12px; color: #fff; }
+.loading-logo { color: #fff; margin-bottom: 10px; animation: float 2s ease-in-out infinite; }
 @keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
 .spinner {
     width: 46px;
     height: 46px;
-    border: 4px solid rgba(44,62,80,0.15);
-    border-top-color: #3498db;
+    border: 4px solid rgba(255,255,255,0.25);
+    border-top-color: #fff;
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
 }
-.loading-title { color: #2c3e50; font-weight: 500; font-size: 1rem; }
+.loading-title { color: #fff; font-weight: 500; font-size: 1rem; }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: var(--color-gray-100); border-radius: 4px; }
 ::-webkit-scrollbar-thumb { background: var(--color-gray-400); border-radius: 4px; }
@@ -2994,11 +2993,10 @@ body.dark-theme .ds-toggle { color: #b0b0b0; }
     }
     .ds-type-select { min-width: 0; flex: 1; }
 }
+
 /* ============================================================
-   44. LOGIN EM 2 COLUNAS COM IMAGEM — v19.5
-   — Mostra imglogin.png no painel direito
-   — FIX: elimina scroll causado pela imagem
-   — Mostra topo da imagem, corta só a base
+   44. LOGIN EM 2 COLUNAS COM IMAGEM — v19.3
+   — Usa background-image (mais confiável que <img>)
    ============================================================ */
 .login-container:not(.hidden) {
     display: flex !important;
@@ -3006,14 +3004,12 @@ body.dark-theme .ds-toggle { color: #b0b0b0; }
     justify-content: stretch !important;
     padding: 0 !important;
     margin: 0 !important;
-    height: 100vh;              /* ← NOVO: altura definida (era min-height) */
     min-height: 100vh;
-    max-height: 100vh;          /* ← NOVO */
     width: 100%;
     max-width: 100%;
     background: #f5f7fa;
     background-image: none !important;
-    overflow: hidden;           /* ← NOVO: trava qualquer scroll externo */
+    overflow-x: hidden;
 }
 
 .login-split {
@@ -3021,13 +3017,10 @@ body.dark-theme .ds-toggle { color: #b0b0b0; }
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     width: 100%;
     max-width: none !important;
-    height: 100vh;              /* ← NOVO: altura definida */
     min-height: 100vh;
-    max-height: 100vh;          /* ← NOVO */
     margin: 0;
     gap: 0;
     align-items: stretch;
-    overflow: hidden;           /* ← NOVO */
 }
 
 .login-left {
@@ -3036,118 +3029,35 @@ body.dark-theme .ds-toggle { color: #b0b0b0; }
     justify-content: center;
     padding: 32px 24px;
     background: #f5f7fa;
-    height: 100%;               /* ← era min-height: 100vh */
-    overflow-y: auto;           /* scroll interno se o form for grande */
+    min-height: 100vh;
+    overflow-y: auto;
 }
 
-/* ===== PAINEL DIREITO — mostra a imagem ===== */
+/* ===== AQUI ESTÁ A MÁGICA ===== */
 .login-right {
     position: relative;
     overflow: hidden;
-    height: 100%;               /* ← era min-height: 100vh */
-    background: linear-gradient(135deg, #2c3e50 0%, #3498db 100%);
-    display: flex;
-    align-items: stretch;
-    justify-content: center;
-    user-select: none;
-    -webkit-user-select: none;
-    -webkit-tap-highlight-color: transparent;
-}
-
-/* 🔑 A IMAGEM — posicionada em absoluto pra não empurrar o layout */
-.login-right > img {
-    position: absolute;         /* ← NOVO: fora do fluxo, não infla o pai */
-    inset: 0;                   /* ← NOVO: cola nas 4 bordas */
-    width: 100%;
+    min-height: 100vh;
     height: 100%;
-    object-fit: cover;
-    object-position: center top;/* ← NOVO: alinha no topo → corta só a BASE */
-    display: block;
-    z-index: 2;
-
-    /* Proteção: sem clique-direito / sem drag / sem seleção */
-    pointer-events: none;
-    -webkit-user-drag: none;
-    -khtml-user-drag: none;
-    -moz-user-drag: none;
-    -o-user-drag: none;
-    user-drag: none;
-    -webkit-touch-callout: none;
-    user-select: none;
-    -webkit-user-select: none;
+    background-color: #2c3e50;
+    background-image: url('accesslogin.png');
+    background-size: contain;              /* mostra imagem INTEIRA, sem cortar */
+    background-position: center center;   /* centraliza */
+    background-repeat: no-repeat;
+    background-origin: content-box;
+    padding: 12px;                        /* respiro nas bordas */
 }
 
-/* Fallback (só aparece se a imagem der 404) */
-.login-right-fallback {
-    position: absolute;
-    inset: 0;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    text-align: center;
-    padding: 40px;
-    z-index: 3;
-    color: #fff;
-    pointer-events: none;
+/* Esconde a tag <img> original (usamos background) */
+.login-right > img {
+    display: none !important;
 }
-
-.login-right-fallback-inner { max-width: 420px; }
-
-.login-right-fallback svg {
-    color: #fff;
-    margin-bottom: 20px;
-    opacity: 0.95;
-}
-
-.login-right-fallback h2 {
-    color: #fff;
-    font-size: 2.4rem;
-    font-weight: 700;
-    letter-spacing: -0.5px;
-    margin: 0 0 12px;
-}
-
-.login-right-fallback p {
-    color: rgba(255, 255, 255, 0.92);
-    font-size: 1.05rem;
-    line-height: 1.5;
-    margin: 0 0 28px;
-}
-
-.login-right-fallback ul {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-    text-align: left;
-    display: inline-block;
-}
-
-.login-right-fallback li {
-    color: rgba(255, 255, 255, 0.95);
-    font-size: 0.95rem;
-    padding: 6px 0 6px 24px;
-    position: relative;
-}
-
-.login-right-fallback li::before {
-    content: "✓";
-    position: absolute;
-    left: 0;
-    color: #2ecc71;
-    font-weight: 700;
-}
-
-.login-right.no-image > img { display: none; }
-.login-right.no-image .login-right-fallback { display: flex; }
 
 @media (max-width: 900px) {
     .login-split { grid-template-columns: 1fr; }
     .login-right { display: none; }
-    .login-left { padding: 16px; height: auto; }
-    .login-container:not(.hidden),
-    .login-split { height: auto; max-height: none; overflow: visible; }
+    .login-left { padding: 16px; min-height: auto; }
 }
-
 /* ============================================================
    45. ÁREA SELECT — FUNDO BRANCO
    ============================================================ */
@@ -3465,567 +3375,3 @@ body.dark-theme #admin-print-requests:hover:not(:disabled) {
 }
 
 /* ---------- FIM ---------- */
-/* =================================================================
-   LOGIN — PAINEL DIREITO (imagem + fallback + proteção)
-   Adicionar ao FINAL do css/style.css
-   ================================================================= */
-
-.login-right {
-    position: relative;
-    overflow: hidden;
-    background: linear-gradient(135deg, #2c3e50 0%, #3498db 100%);
-    display: flex;
-    align-items: stretch;
-    justify-content: center;
-    user-select: none;
-    -webkit-user-select: none;
-    -webkit-tap-highlight-color: transparent;
-}
-
-.login-right > img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
-    position: relative;
-    z-index: 2;
-
-    /* Bloqueia interações na imagem */
-    pointer-events: none;
-    -webkit-user-drag: none;
-    -khtml-user-drag: none;
-    -moz-user-drag: none;
-    -o-user-drag: none;
-    user-drag: none;
-    -webkit-touch-callout: none;
-    user-select: none;
-    -webkit-user-select: none;
-}
-
-/* Fallback visível apenas quando a imagem falha */
-.login-right-fallback {
-    position: absolute;
-    inset: 0;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    text-align: center;
-    padding: 40px;
-    z-index: 3;
-    color: #fff;
-    pointer-events: none;
-}
-
-.login-right-fallback-inner {
-    max-width: 420px;
-}
-
-.login-right-fallback svg {
-    color: #fff;
-    margin-bottom: 20px;
-    opacity: 0.95;
-}
-
-.login-right-fallback h2 {
-    color: #fff;
-    font-size: 2.4rem;
-    font-weight: 700;
-    letter-spacing: -0.5px;
-    margin: 0 0 12px;
-}
-
-.login-right-fallback p {
-    color: rgba(255, 255, 255, 0.92);
-    font-size: 1.05rem;
-    line-height: 1.5;
-    margin: 0 0 28px;
-}
-
-.login-right-fallback ul {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-    text-align: left;
-    display: inline-block;
-}
-
-.login-right-fallback li {
-    color: rgba(255, 255, 255, 0.95);
-    font-size: 0.95rem;
-    padding: 6px 0 6px 24px;
-    position: relative;
-}
-
-.login-right-fallback li::before {
-    content: "✓";
-    position: absolute;
-    left: 0;
-    color: #2ecc71;
-    font-weight: 700;
-}
-
-/* Troca automática imagem → fallback */
-.login-right.no-image > img { display: none; }
-.login-right.no-image .login-right-fallback { display: flex; }
-
-/* Em telas estreitas o painel direito some (padrão de login split) */
-@media (max-width: 900px) {
-    .login-right { display: none; }
-}
-/* ============================================================
-   51. EXCLUSÃO DE CONTA E PAGINAÇÃO
-   ============================================================ */
-
-/* Botão "Excluir Minha Conta" no perfil */
-.danger-zone {
-    margin-top: 24px;
-    padding: 16px;
-    background: #fef2f2;
-    border: 1px solid #fecaca;
-    border-radius: var(--radius-md);
-}
-.danger-zone-title {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 0.9rem;
-    font-weight: 700;
-    color: #991b1b;
-    margin-bottom: 8px;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-}
-.danger-zone-title svg { color: #b91c1c; }
-.danger-zone-text {
-    font-size: 0.85rem;
-    color: #7f1d1d;
-    line-height: 1.5;
-    margin-bottom: 12px;
-}
-.danger-zone .btn-danger { width: 100%; }
-
-/* Badge de pendentes em "Exclusões" */
-[data-deletion-badge] {
-    display: inline-block;
-    margin-left: 6px;
-    background: #c0392b;
-    color: #fff;
-    font-size: 0.65rem;
-    font-weight: 700;
-    border-radius: 10px;
-    padding: 1px 6px;
-    min-width: 18px;
-    text-align: center;
-    line-height: 1.4;
-}
-
-/* Container de paginação admin */
-#admin-requests-pagination { margin-top: 16px; }
-#admin-requests-pagination .fleet-pagination {
-    border: 1px solid var(--color-gray-200);
-    border-radius: var(--radius-md);
-    background: #fff;
-    margin: 0;
-}
-/* ============================================================
-   VIAGENS — Cards com Origem → Destino + KM (v11.0)
-   ============================================================ */
-.viagens-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-    gap: 16px;
-    padding: 4px 0;
-}
-
-.viagem-card {
-    background: #fff;
-    border: 1px solid #e4e9ef;
-    border-radius: 10px;
-    padding: 16px 18px;
-    box-shadow: 0 1px 3px rgba(44, 62, 80, 0.06);
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    position: relative;
-    overflow: hidden;
-    transition: box-shadow 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
-}
-.viagem-card::before {
-    content: '';
-    position: absolute;
-    top: 0; left: 0; right: 0;
-    height: 3px;
-    background: linear-gradient(90deg, #3498db 0%, #2ecc71 100%);
-}
-.viagem-card:hover {
-    box-shadow: 0 6px 18px rgba(44, 62, 80, 0.12);
-    border-color: #b8d4ea;
-    transform: translateY(-2px);
-}
-
-.viagem-card-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 10px;
-    padding-bottom: 10px;
-    border-bottom: 1px dashed #e4e9ef;
-}
-.viagem-card-header-left { flex: 1; min-width: 0; }
-.viagem-card-actions { display: flex; gap: 4px; flex-shrink: 0; }
-
-.viagem-rota {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 1rem;
-    font-weight: 700;
-    color: #2c3e50;
-    line-height: 1.35;
-    flex-wrap: wrap;
-}
-.viagem-origem,
-.viagem-destino {
-    padding: 3px 9px;
-    border-radius: 5px;
-    background: #f4f7fa;
-    border: 1px solid #e4e9ef;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.viagem-destino {
-    background: #eaf4fc;
-    border-color: #b8d4ea;
-    color: #1c5980;
-}
-.viagem-arrow {
-    color: #3498db;
-    font-size: 1.15rem;
-    font-weight: 800;
-    flex-shrink: 0;
-}
-.viagem-rota-empty {
-    color: #95a5a6;
-    font-style: italic;
-    font-weight: 500;
-    font-size: 0.9rem;
-}
-
-.viagem-km-block {
-    background: #f8f9fa;
-    border: 1px solid #e4e9ef;
-    border-radius: 8px;
-    padding: 10px 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-.viagem-km-total {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: #2c3e50;
-}
-.viagem-km-total svg { color: #3498db; width: 18px; height: 18px; }
-.viagem-km-total strong { font-size: 1.15rem; font-weight: 800; }
-.viagem-km-label { color: #7f8c8d; font-size: 0.82rem; font-weight: 500; }
-
-.viagem-km-odometro {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    font-size: 0.8rem;
-    color: #7f8c8d;
-    flex-wrap: wrap;
-}
-.viagem-km-odometro span {
-    color: #2c3e50;
-    font-weight: 600;
-    font-family: 'Courier New', monospace;
-    background: #fff;
-    padding: 1px 6px;
-    border-radius: 3px;
-    border: 1px solid #e4e9ef;
-}
-.viagem-km-arrow { color: #95a5a6 !important; border: none !important; background: transparent !important; font-weight: 400 !important; }
-
-.viagem-km-incomplete {
-    color: #d68910;
-    font-size: 0.82rem;
-    font-style: italic;
-    background: #fef5e7;
-    border-color: #f5d7a1;
-    flex-direction: row;
-    align-items: center;
-    gap: 6px;
-}
-
-.viagem-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 14px;
-    font-size: 0.82rem;
-    color: #5d6d7e;
-}
-.viagem-meta-item {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    min-width: 0;
-    max-width: 100%;
-}
-.viagem-meta-emoji { font-size: 0.9rem; flex-shrink: 0; }
-.viagem-meta-text {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    max-width: 180px;
-}
-
-.viagem-finalidade {
-    background: #f8f9fa;
-    border-left: 3px solid #bdc3c7;
-    padding: 8px 10px;
-    border-radius: 4px;
-    font-size: 0.82rem;
-    color: #5d6d7e;
-    line-height: 1.4;
-    font-style: italic;
-}
-
-.viagem-extra {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-    gap: 6px 12px;
-    padding-top: 8px;
-    border-top: 1px solid #eef1f4;
-}
-.viagem-extra-item { min-width: 0; }
-.viagem-extra-label {
-    font-size: 0.68rem;
-    color: #95a5a6;
-    text-transform: uppercase;
-    letter-spacing: 0.3px;
-    font-weight: 600;
-    margin-bottom: 1px;
-}
-.viagem-extra-value {
-    font-size: 0.82rem;
-    color: #2c3e50;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-@media (max-width: 640px) {
-    .viagens-grid { grid-template-columns: 1fr; gap: 12px; }
-    .viagem-card { padding: 13px 14px; gap: 10px; }
-    .viagem-rota { font-size: 0.92rem; }
-    .viagem-meta-text { max-width: 120px; }
-    .viagem-card-header { flex-direction: column; align-items: stretch; }
-    .viagem-card-actions { justify-content: flex-end; }
-}
-/* ===== MODAL REGISTRO ===== */
-.registro-total-box {
-    background: var(--color-primary-light);
-    border-left: 4px solid var(--color-primary);
-    border-radius: var(--radius-md);
-    padding: 20px 18px;
-    text-align: center;
-    margin-top: 10px;
-}
-.registro-total-label {
-    font-size: 0.78rem;
-    color: var(--color-gray-600);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    font-weight: 700;
-    margin-bottom: 8px;
-}
-.registro-total-value {
-    font-size: 2.6rem;
-    font-weight: 800;
-    color: var(--color-primary-dark);
-    line-height: 1;
-    letter-spacing: -1px;
-}
-/* ============================================================
-   LAYOUT MOBILE ESTILO DRIVVO (≤ 768px)
-   - Barra de veículos no topo
-   - Navegação (guias) fixa na parte inferior
-   ============================================================ */
-@media (max-width: 768px) {
-
-  /* 1. Ajuste geral do corpo para não cobrir o conteúdo com a barra inferior */
-  body {
-    padding-bottom: 70px; /* altura reservada para a barra de navegação */
-    background: #f5f7fa;   /* mantém o fundo claro atual */
-  }
-
-  /* 2. Barra de veículos no topo (faixa horizontal) */
-  #mobile-vehicle-bar {
-    position: sticky;
-    top: 0;
-    z-index: 1000;
-    display: flex;
-    gap: 10px;
-    padding: 12px 16px;
-    background: #ffffff;
-    border-bottom: 1px solid #e2e8f0;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none; /* esconde a barra de rolagem no Firefox */
-  }
-  #mobile-vehicle-bar::-webkit-scrollbar {
-    display: none; /* esconde no Chrome/Safari */
-  }
-  #mobile-vehicle-bar .vehicle-card {
-    flex: 0 0 auto;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 16px;
-    background: #f1f5f9;
-    border-radius: 30px;
-    border: 1px solid transparent;
-    font-size: 14px;
-    font-weight: 600;
-    color: #0f172a;
-    white-space: nowrap;
-    transition: all 0.2s;
-  }
-  #mobile-vehicle-bar .vehicle-card.active {
-    background: #0f172a;
-    color: #ffffff;
-    border-color: #0f172a;
-  }
-  #mobile-vehicle-bar .vehicle-card .vehicle-plate {
-    font-size: 12px;
-    font-weight: 400;
-    color: #64748b;
-  }
-  #mobile-vehicle-bar .vehicle-card.active .vehicle-plate {
-    color: #cbd5e1;
-  }
-
-  /* 3. Navegação principal fixa na parte inferior */
-  .top-menu {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    z-index: 1100;
-    background: #ffffff;
-    border-top: 1px solid #e2e8f0;
-    box-shadow: 0 -2px 10px rgba(0,0,0,0.05);
-    padding: 8px 0;
-    height: auto;
-    display: block; /* sobrescreve o flex do desktop */
-  }
-
-  /* Esconde a barra de navegação superior original (desktop) */
-  .top-menu-nav {
-    display: none;
-  }
-
-  /* Oculta a marca e botões do topo que não são necessários na versão mobile */
-  .top-menu-left,
-  .top-menu-icons {
-    display: none;
-  }
-
-  /* Estiliza a lista de navegação que será movida para o rodapé */
-  /* Supondo que o JS renderize os itens dentro de #top-menu-list */
-  #top-menu-list {
-    display: flex;
-    justify-content: space-around;
-    align-items: center;
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    width: 100%;
-  }
-  #top-menu-list li {
-    flex: 1;
-    text-align: center;
-  }
-  #top-menu-list a {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    padding: 6px 0;
-    color: #64748b;
-    font-size: 11px;
-    font-weight: 600;
-    text-decoration: none;
-    transition: color 0.15s;
-  }
-  #top-menu-list a svg {
-    width: 22px;
-    height: 22px;
-    stroke-width: 2;
-  }
-  #top-menu-list a.active,
-  #top-menu-list a:hover {
-    color: #0f172a; /* cor de destaque atual do SSOT */
-  }
-
-  /* 4. Ajustes no conteúdo principal para telas pequenas */
-  .main-content {
-    padding: 16px 12px 20px;
-  }
-  .header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
-  }
-  .header-right {
-    width: 100%;
-    justify-content: space-between;
-    flex-wrap: wrap;
-  }
-  .user-details h4 {
-    font-size: 14px;
-  }
-  .user-details p {
-    font-size: 11px;
-  }
-
-  /* 5. Formulários e tabelas mais confortáveis no toque */
-  .form-row {
-    flex-direction: column;
-    gap: 10px;
-  }
-  .form-col {
-    width: 100%;
-  }
-  .table-responsive {
-    font-size: 13px;
-  }
-  .btn-sm {
-    padding: 6px 10px;
-    font-size: 12px;
-  }
-
-  /* 6. Ajuste nos modais para ocuparem melhor a tela */
-  .modal {
-    max-width: 95% !important;
-    margin: 10px auto;
-  }
-  .modal-large,
-  .modal-fullscreen {
-    max-width: 100% !important;
-    width: 100% !important;
-    height: 100vh;
-    margin: 0;
-    border-radius: 0;
-  }
-
-  /* 7. Remove o botão de menu hambúrguer (já que a navegação fica visível embaixo) */
-  .mobile-menu-btn {
-    display: none !important;
-  }
-}
