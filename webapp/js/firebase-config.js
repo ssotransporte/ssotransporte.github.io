@@ -7,5 +7,3 @@ export const firebaseConfig = {
     messagingSenderId: "406743350807",
     appId: "1:406743350807:web:14d20e165e4adb1f912652"
 };
-
-export const RECAPTCHA_SITE_KEY = '6LcaATkuAAAAAMCwdNCgL-O1yN2dXcnmOV1BSHF1';
