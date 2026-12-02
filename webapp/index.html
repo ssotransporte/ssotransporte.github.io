@@ -12,7 +12,8 @@
   <script>
     try { var p = JSON.parse(localStorage.getItem('ssot_prefs') || '{}'); var t = p.theme || 'light';
       if (t === 'auto') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-      document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+      document.documentElement.setAttribute('data-theme', t);
+      document.documentElement.setAttribute('data-palette', p.palette || 'verde'); } catch (e) {}
   </script>
   <link rel="stylesheet" href="css/app.css">
   <script type="module" src="js/app.js"></script>
@@ -54,13 +55,19 @@
         <img src="favicon.ico" alt="" class="header-logo">
         <span class="header-title">SSO - Transporte</span>
       </div>
-      <button id="logout-btn" class="icon-btn" title="Sair" aria-label="Sair">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-      </button>
+      <div class="header-actions">
+        <button id="notif-btn" class="icon-btn" title="Notificações" aria-label="Notificações">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span id="notif-badge" class="notif-badge hidden">0</span>
+        </button>
+        <button id="logout-btn" class="icon-btn" title="Sair" aria-label="Sair">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        </button>
+      </div>
     </header>
 
     <!-- Veículo selecionado (toque para trocar) -->
-    <section class="hero">
+    <section class="hero" id="hero">
       <button id="vehicle-picker" class="vehicle-picker" type="button" aria-label="Trocar veículo">
         <span class="vp-ico" data-icon="car"></span>
         <span class="vp-text">
@@ -104,9 +111,10 @@
 
           <!-- Somente administradores -->
           <div class="settings-card hidden" id="cfg-team-card">
-            <h3><i class="cfg-ico" data-icon="users"></i> Equipe <span class="count-pill" id="team-count">0</span></h3>
+            <h3><i class="cfg-ico" data-icon="users"></i> Equipe</h3>
             <small class="hint" style="margin:-6px 0 8px">Defina quem do setor pode usar o aplicativo. Usuários comuns não conseguem entrar.</small>
             <div id="team-list" class="team-list"><p class="hint">Carregando equipe...</p></div>
+            <button class="btn btn-secondary btn-team" id="btn-team-config" type="button"><i class="cfg-ico" data-icon="users"></i> Configurar Equipe</button>
           </div>
 
           <div class="settings-card">
@@ -129,6 +137,14 @@
 
           <div class="settings-card">
             <h3><i class="cfg-ico" data-icon="palette"></i> Aparência</h3>
+            <label class="field-label">Cores do aplicativo</label>
+            <div class="palette-grid" id="palette-grid">
+              <button type="button" class="swatch sw-verde" data-palette="verde"><i></i>Verde</button>
+              <button type="button" class="swatch sw-roxo" data-palette="roxo"><i></i>Roxo</button>
+              <button type="button" class="swatch sw-oceano" data-palette="oceano"><i></i>Oceano</button>
+              <button type="button" class="swatch sw-vermelho" data-palette="vermelho"><i></i>Abóbora</button>
+              <button type="button" class="swatch sw-preto" data-palette="preto"><i></i>Preto</button>
+            </div>
             <label class="field-label" for="cfg-theme">Tema</label>
             <select id="cfg-theme">
               <option value="light">Claro</option>
@@ -140,6 +156,12 @@
               <input type="checkbox" id="cfg-compact" class="switch">
             </label>
             <small class="hint">As preferências ficam salvas neste aparelho.</small>
+          </div>
+
+          <div class="settings-card">
+            <h3><i class="cfg-ico" data-icon="key"></i> Acessos</h3>
+            <small class="hint" style="margin:-6px 0 10px">Veja quem tem acesso de login ao app e quando foi o último acesso.</small>
+            <button class="btn btn-secondary" id="btn-access" type="button"><i class="cfg-ico" data-icon="key"></i> Acessos</button>
           </div>
 
           <div class="settings-card">
@@ -216,6 +238,41 @@
         <div class="sheet-grabber"></div>
         <div class="action-sheet-header">Escolha o veículo</div>
         <div id="vehicle-list" class="vehicle-list"></div>
+      </div>
+    </div>
+
+    <!-- Notificações -->
+    <div id="notif-sheet" class="modal hidden">
+      <div class="modal-content">
+        <div class="sheet-grabber"></div>
+        <div class="modal-header">
+          <h3>Notificações</h3>
+          <button class="modal-close" id="notif-close" type="button" aria-label="Fechar">&times;</button>
+        </div>
+        <div id="notif-list" class="notif-list"></div>
+      </div>
+    </div>
+
+    <!-- Configurar equipe (sem funcionalidade por enquanto) -->
+    <div id="team-sheet" class="action-sheet hidden">
+      <div class="action-sheet-overlay"></div>
+      <div class="action-sheet-panel">
+        <div class="sheet-grabber"></div>
+        <div class="action-sheet-header">Configurar equipe</div>
+        <button class="choice-btn" id="team-edit-nick" type="button">Editar apelido de um membro<small>Em breve</small></button>
+        <button class="choice-btn danger" id="team-delete-all" type="button">Excluir equipe<small>Em breve</small></button>
+        <button class="btn btn-secondary" id="team-cancel" type="button">Cancelar</button>
+      </div>
+    </div>
+
+    <!-- Acessos -->
+    <div id="access-sheet" class="action-sheet hidden">
+      <div class="action-sheet-overlay"></div>
+      <div class="action-sheet-panel">
+        <div class="sheet-grabber"></div>
+        <div class="action-sheet-header">Acessos</div>
+        <div id="access-list" class="access-list"></div>
+        <button class="btn btn-secondary" id="access-close" type="button" style="margin-top:10px">Fechar</button>
       </div>
     </div>
 
