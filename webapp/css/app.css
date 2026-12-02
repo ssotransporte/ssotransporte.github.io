@@ -158,6 +158,9 @@ select {
 }
 .vehicle-picker:active { transform: scale(.99); }
 .vp-ico { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 12px; background: var(--primary-light); color: var(--primary-dark); display: flex; align-items: center; justify-content: center; }
+.vp-ico.has-logo, .vo-logo.has-logo, .alias-logo.has-logo { background: #fff; border: 1px solid var(--border); }
+.brand-logo { width: 26px; height: 26px; object-fit: contain; display: block; }
+.brand-fallback { display: flex; }
 .vp-ico svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .vp-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .vp-label { font-size: .66rem; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: var(--text-muted); }
@@ -167,7 +170,7 @@ select {
 
 .vehicle-list { display: flex; flex-direction: column; gap: 8px; max-height: 55vh; overflow-y: auto; padding-bottom: 6px; -webkit-overflow-scrolling: touch; }
 .vehicle-option {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%;
+  display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%;
   padding: 14px 16px; border-radius: 14px; border: 1.5px solid var(--border); background: var(--surface); color: var(--text); text-align: left;
 }
 .vehicle-option .vo-name { font-size: 1rem; font-weight: 700; }
@@ -444,3 +447,15 @@ select {
 .access-name { font-weight: 700; font-size: .92rem; }
 .access-meta { font-size: .74rem; color: var(--text-muted); line-height: 1.4; }
 .access-when { flex: 0 0 auto; text-align: right; font-size: .74rem; font-weight: 700; color: var(--text); }
+
+/* ---------- Logos das marcas ---------- */
+.vo-logo { flex: 0 0 auto; width: 42px; height: 42px; border-radius: 12px; background: var(--primary-light); color: var(--primary-dark); display: flex; align-items: center; justify-content: center; }
+.vo-logo svg, .alias-logo svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.vo-logo .brand-logo { width: 28px; height: 28px; }
+.vo-text { flex: 1; min-width: 0; }
+.vo-check { margin-left: auto; }
+.alias-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.alias-logo { flex: 0 0 auto; width: 30px; height: 30px; border-radius: 9px; background: var(--primary-light); color: var(--primary-dark); display: flex; align-items: center; justify-content: center; }
+.alias-logo .brand-logo { width: 20px; height: 20px; }
+.alias-logo svg { width: 16px; height: 16px; }
+.alias-row select { margin-bottom: 10px; padding: 10px 12px; font-size: .9rem; }
