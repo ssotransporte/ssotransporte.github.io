@@ -1,5 +1,5 @@
 // ============================================================
-// SSOT Mobile - app.js  (v1.5.1)
+// SSOT Mobile - app.js  (v1.5.2)
 // ============================================================
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getDatabase, ref, onValue, update, set, get, query, orderByChild, equalTo } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
@@ -16,7 +16,7 @@ const db = getDatabase(app);
 const auth = getAuth(app);
 
 // ============ CONSTANTES ============
-const APP_VERSION = '1.5.1';
+const APP_VERSION = '1.5.2';
 const SITE = 'https://ssotransporte.github.io/';
 const URL_REQUERIMENTO = SITE + 'requerimento.html';
 // Enquanto a estrutura de cadastro do site principal não é confirmada: se o cadastro de quem entra com
@@ -469,9 +469,12 @@ onAuthStateChanged(auth, async (user) => {
     $('app-screen').classList.add('hidden');
     loginMsg('Verificando seu acesso...', true);
 
-    let res = await checkAccess(user);
+    let res;
+    try { res = await checkAccess(user); }
+    catch (e) { res = { ok: false, reason: 'error', detail: e.code || e.message }; }
     if (my !== authToken) return;
-    if (!res.ok && !STRICT_ACCESS && !isGoogleOnly(user) && (res.reason === 'error' || res.reason === 'notfound')) {
+    if (!res.ok && !STRICT_ACCESS && !isGoogleOnly(user) &&
+        (res.reason === 'error' || res.reason === 'notfound' || (res.reason === 'role' && !res.role))) {
         console.warn('[Acesso] cadastro não verificado, liberando (modo de transição):', res.reason, res.detail || '');
         res = { ok: true, admin: false, key: null, rec: null, unverified: true };
     }
@@ -487,8 +490,8 @@ function startSession(user, access) {
     $('login-screen').classList.add('hidden');
     $('app-screen').classList.remove('hidden');
     $('cfg-team-card').classList.toggle('hidden', !isAdmin);
-    renderProfile(user);
-    iniciarApp();
+    try { renderProfile(user); } catch (e) { console.error('[Perfil]', e); }
+    try { iniciarApp(); } catch (e) { console.error('[Iniciar]', e); showSyncError('Erro ao iniciar: ' + e.message); }
     registerAccess(access.key);
 }
 
@@ -672,11 +675,14 @@ const resolveRecords = () => Object.values(records).forEach(list => list.forEach
 
 // ---- Seletor de veículo (topo) ----
 function renderVehiclePicker() {
-    $('vp-name').textContent = vehicleLabel(currentVehicleId);
+    const nameEl = $('vp-name'), icoEl = $('vp-ico');
+    if (nameEl) nameEl.textContent = vehicleLabel(currentVehicleId);
     const v = findVehicle(currentVehicleId);
     const brand = v ? brandOf(v) : '';
-    $('vp-ico').innerHTML = brandLogoHtml(brand);
-    $('vp-ico').classList.toggle('has-logo', !!brand);
+    if (icoEl) {
+        icoEl.innerHTML = brandLogoHtml(brand);
+        icoEl.classList.toggle('has-logo', !!brand);
+    }
 }
 
 function renderVehicleSheet() {
