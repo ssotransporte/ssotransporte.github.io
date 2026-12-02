@@ -1,5 +1,5 @@
 // ============================================================
-// SSOT Mobile - app.js  (v1.4)
+// SSOT Mobile - app.js  (v1.5)
 // ============================================================
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getDatabase, ref, onValue, update, set, get, query, orderByChild, equalTo } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
@@ -16,7 +16,7 @@ const db = getDatabase(app);
 const auth = getAuth(app);
 
 // ============ CONSTANTES ============
-const APP_VERSION = '1.4';
+const APP_VERSION = '1.5';
 const SITE = 'https://ssotransporte.github.io/';
 const URL_REQUERIMENTO = SITE + 'requerimento.html';
 const PAGE = 40;   // itens por "página" (evita travar com listas grandes)
@@ -126,11 +126,12 @@ const expandedChk = new Set();
 let prefs = {
     theme: 'light', palette: 'verde', defaultVehicle: 'last', compact: false,
     homeTypes: { abastecimentos: true, percursos: true, servicos: true, checklists: true },
-    aliases: {}
+    aliases: {},
+    brands: {}   // marca escolhida manualmente por veículo (opcional)
 };
 try {
     const saved = JSON.parse(localStorage.getItem('ssot_prefs') || '{}');
-    prefs = { ...prefs, ...saved, homeTypes: { ...prefs.homeTypes, ...(saved.homeTypes || {}) }, aliases: { ...(saved.aliases || {}) } };
+    prefs = { ...prefs, ...saved, homeTypes: { ...prefs.homeTypes, ...(saved.homeTypes || {}) }, aliases: { ...(saved.aliases || {}) }, brands: { ...(saved.brands || {}) } };
 } catch (e) {}
 function savePrefs() { try { localStorage.setItem('ssot_prefs', JSON.stringify(prefs)); } catch (e) {} }
 
@@ -239,15 +240,115 @@ const TRIMS = new Set(['like', 'drive', 'attractive', 'fire', 'way', 'trekking',
 
 function autoShortName(v) {
     const original = String(v.nome || v.placa || v.id || '').trim();
-    let name = original.replace(/\(.*?\)/g, ' ').replace(/\b[a-zA-Z]{3}-?\d[a-zA-Z0-9]\d{2}\b/g, ' ').replace(/[-–|\/,]/g, ' ');
+    // mantém hífen dentro da palavra (HR-V, Mercedes-Benz); troca só separadores soltos (" - ", "/", "|", ",")
+    let name = original.replace(/\(.*?\)/g, ' ').replace(/\b[a-zA-Z]{3}-?\d[a-zA-Z0-9]\d{2}\b/g, ' ').replace(/\s[-–]\s|[|\/,]/g, ' ');
     const words = name.split(/\s+/).filter(Boolean);
     if (!words.length) return original.toUpperCase() || 'Veículo';   // só tinha a placa
     const keep = words.filter(w => { const n = norm(w); return !BRANDS.has(n) && !TRIMS.has(n) && !/^\d+([.,]\d+)?$/.test(n); });
     const w = (keep[0] || words[0] || original);
-    return w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : 'Veículo';
+    if (!w) return 'Veículo';
+    return /[\d-]/.test(w) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();   // HB20, HR-V em maiúsculas
 }
 const vName = (v) => (prefs.aliases[v.id] || '').trim() || autoShortName(v);
 const findVehicle = (id) => vehicles.find(v => v.id === id);
+
+// ============ MARCA DO VEÍCULO (logo) ============
+// Logos carregados da internet (Simple Icons). Se não carregar, aparece o ícone do carro.
+const BRANDS_INFO = {
+    fiat: { label: 'Fiat', slug: 'fiat', words: ['fiat'] },
+    volkswagen: { label: 'Volkswagen', slug: 'volkswagen', words: ['volkswagen', 'vw'] },
+    chevrolet: { label: 'Chevrolet', slug: 'chevrolet', words: ['chevrolet', 'gm', 'chevy'] },
+    ford: { label: 'Ford', slug: 'ford', words: ['ford'] },
+    renault: { label: 'Renault', slug: 'renault', words: ['renault'] },
+    citroen: { label: 'Citroën', slug: 'citroen', words: ['citroen'] },
+    peugeot: { label: 'Peugeot', slug: 'peugeot', words: ['peugeot'] },
+    toyota: { label: 'Toyota', slug: 'toyota', words: ['toyota'] },
+    honda: { label: 'Honda', slug: 'honda', words: ['honda'] },
+    hyundai: { label: 'Hyundai', slug: 'hyundai', words: ['hyundai'] },
+    nissan: { label: 'Nissan', slug: 'nissan', words: ['nissan'] },
+    jeep: { label: 'Jeep', slug: 'jeep', words: ['jeep'] },
+    mitsubishi: { label: 'Mitsubishi', slug: 'mitsubishi', words: ['mitsubishi'] },
+    kia: { label: 'Kia', slug: 'kia', words: ['kia'] },
+    mercedes: { label: 'Mercedes-Benz', slug: 'mercedes', words: ['mercedes', 'mercedes benz', 'mb'] },
+    bmw: { label: 'BMW', slug: 'bmw', words: ['bmw'] },
+    audi: { label: 'Audi', slug: 'audi', words: ['audi'] },
+    volvo: { label: 'Volvo', slug: 'volvo', words: ['volvo'] },
+    scania: { label: 'Scania', slug: 'scania', words: ['scania'] },
+    iveco: { label: 'Iveco', slug: 'iveco', words: ['iveco'] },
+    yamaha: { label: 'Yamaha', slug: 'yamaha', words: ['yamaha'] },
+    suzuki: { label: 'Suzuki', slug: 'suzuki', words: ['suzuki'] },
+    byd: { label: 'BYD', slug: 'byd', words: ['byd'] },
+    chery: { label: 'Chery', slug: 'chery', words: ['chery', 'caoa chery'] }
+};
+
+// Modelos mais comuns no Brasil: o nome do veículo pode vir só com o modelo (ex.: "Mobi Like")
+const BRAND_MODELS = {
+    fiat: 'mobi,uno,palio,siena,grand siena,strada,toro,argo,cronos,fiorino,doblo,ducato,pulse,fastback,idea,punto,linea,bravo,stilo,tempra,tipo,marea,freemont,scudo,titano,fullback,elba,premio,oggi,500,147,panorama',
+    volkswagen: 'gol,polo,virtus,saveiro,voyage,fox,space fox,spacefox,crossfox,cross fox,nivus,t cross,tcross,taos,taigo,tiguan,amarok,jetta,passat,golf,parati,santana,kombi,fusca,brasilia,variant,touareg,constellation,delivery,worker,quantum,logus,pointer,apollo',
+    chevrolet: 'onix,prisma,celta,corsa,classic,cobalt,spin,tracker,s10,montana,cruze,equinox,trailblazer,astra,vectra,zafira,meriva,agile,captiva,camaro,blazer,silverado,kadett,monza,opala,chevette,omega,d20,a20,c10,joy,sonic,bolt',
+    ford: 'ka,fiesta,focus,ecosport,ranger,fusion,edge,courier,escort,f250,f 250,f1000,f 1000,f4000,f 4000,transit,territory,maverick,bronco,mustang,belina,corcel,del rey,pampa,cargo,verona,galaxie',
+    renault: 'kwid,sandero,logan,duster,oroch,captur,clio,megane,fluence,master,kangoo,symbol,scenic,stepway,twingo,zoe,boreal,kardian,trafic',
+    citroen: 'xsara,picasso,xsara picasso,c3,c4,c5,aircross,c3 aircross,berlingo,jumper,jumpy,basalt,ds3,ds4,ds5,cactus,c4 cactus,c4 lounge,c elysee,ax,zx,saxo',
+    peugeot: '206,207,208,307,308,408,2008,3008,5008,partner,expert,boxer,106,205,306,405,406,504,hoggar,rcz',
+    toyota: 'corolla,hilux,etios,yaris,rav4,rav 4,sw4,camry,prius,bandeirante,land cruiser,fielder,corolla cross,hiace',
+    honda: 'civic,fit,city,hr v,hrv,cr v,crv,accord,wr v,wrv,biz,cg,cb,pop,xre,pcx,elite,nxr,bros,titan,cbr,nc 750,sh,adv',
+    hyundai: 'hb20,hb20s,hb20x,creta,tucson,ix35,i30,azera,elantra,santa fe,hr,veloster,sonata,kona,hd78',
+    nissan: 'kicks,versa,march,sentra,frontier,tiida,livina,note,leaf,grand livina',
+    jeep: 'renegade,compass,commander,wrangler,cherokee,gladiator,grand cherokee',
+    mitsubishi: 'l200,l 200,triton,pajero,outlander,asx,eclipse cross,lancer,hpe',
+    kia: 'sportage,sorento,cerato,picanto,soul,bongo,carnival,stonic,seltos,k2500,optima,rio',
+    mercedes: 'sprinter,actros,atego,accelo,axor,1620,1113,1313,classe a,classe c,classe e,classe s',
+    bmw: 'x1,x3,x5,320i,118i',
+    audi: 'a3,a4,a5,q3,q5,q7',
+    volvo: 'fh,fm,xc60,xc90,s60,vm',
+    iveco: 'daily,stralis,tector,eurocargo,hi way',
+    yamaha: 'fazer,factor,ybr,lander,tenere,xtz,nmax,crosser',
+    suzuki: 'intruder,gsx,burgman,v strom,yes'
+};
+const tokenize = (t) => norm(t).replace(/[^a-z0-9]+/g, ' ').trim();
+const BRAND_WORD_MAP = new Map();   // palavra da marca -> chave
+const MODEL_MAP = new Map();        // modelo -> chave
+Object.entries(BRANDS_INFO).forEach(([k, b]) => b.words.forEach(w => BRAND_WORD_MAP.set(tokenize(w), k)));
+Object.entries(BRAND_MODELS).forEach(([k, list]) => list.split(',').forEach(m => { const t = tokenize(m); if (t && !MODEL_MAP.has(t)) MODEL_MAP.set(t, k); }));
+
+function detectBrand(v) {
+    const toks = tokenize(`${v.marca || ''} ${v.nome || ''}`).split(' ').filter(Boolean);
+    // 1) a marca aparece escrita no nome
+    for (let i = 0; i < toks.length; i++) {
+        const two = toks[i] + ' ' + (toks[i + 1] || '');
+        if (BRAND_WORD_MAP.has(two.trim())) return BRAND_WORD_MAP.get(two.trim());
+        if (BRAND_WORD_MAP.has(toks[i])) return BRAND_WORD_MAP.get(toks[i]);
+    }
+    // 2) só o modelo (ex.: "Mobi Like" -> Fiat). Lê da esquerda para a direita.
+    for (let i = 0; i < toks.length; i++) {
+        for (let n = 3; n >= 1; n--) {
+            const gram = toks.slice(i, i + n).join(' ');
+            if (toks.length - i >= n && MODEL_MAP.has(gram)) return MODEL_MAP.get(gram);
+        }
+    }
+    return '';
+}
+const brandOf = (v) => (prefs.brands[v.id] && BRANDS_INFO[prefs.brands[v.id]]) ? prefs.brands[v.id] : detectBrand(v);
+
+// HTML do logo; se o endereço falhar, o ouvinte de "error" (abaixo) troca por outra fonte e depois pelo ícone do carro
+function brandLogoHtml(key) {
+    const b = BRANDS_INFO[key];
+    if (!b) return ICONS.car;
+    return `<img class="brand-logo" src="https://cdn.simpleicons.org/${b.slug}" alt="${esc(b.label)}" title="${esc(b.label)}" data-slug="${b.slug}" data-step="0" loading="lazy" referrerpolicy="no-referrer" decoding="async">`;
+}
+document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (!img || img.tagName !== 'IMG' || !img.classList.contains('brand-logo')) return;
+    if (img.dataset.step === '0') {
+        img.dataset.step = '1';
+        img.src = `https://cdn.jsdelivr.net/npm/simple-icons@13/icons/${img.dataset.slug}.svg`;
+    } else {
+        const fb = document.createElement('span');
+        fb.className = 'brand-fallback';
+        fb.innerHTML = ICONS.car;
+        img.replaceWith(fb);
+    }
+}, true);
 const vehicleLabel = (id) => id === 'all' ? 'Todos os veículos' : (findVehicle(id) ? vName(findVehicle(id)) : id);
 const vehicleFromValue = (val) => vehicles.find(v => v.placa === val || v.id === val || norm(v.nome) === norm(val));
 
@@ -502,15 +603,17 @@ function carregarVeiculos() {
             const h = toArray(data.headers);
             const iPlaca = colIndex(h, ['placa']);
             const iNome = colIndex(h, ['modelo', 'apelido', 'marca', 'veiculo']);
+            const iMarca = colIndex(h, ['marca', 'fabricante']);
             vehicles = toArray(data.rows).map((row, i) => {
                 row = toArray(row);
                 const placa = iPlaca !== -1 ? String(row[iPlaca] ?? '').trim() : '';
                 const nome = iNome !== -1 ? String(row[iNome] ?? '').trim() : '';
-                return { id: placa || nome || `ID-${i}`, placa: placa || '—', nome: nome || placa || 'Sem nome' };
+                const marca = iMarca !== -1 ? String(row[iMarca] ?? '').trim() : '';
+                return { id: placa || nome || `ID-${i}`, placa: placa || '—', nome: nome || placa || 'Sem nome', marca };
             });
         } else if (data && typeof data === 'object') {
             vehicles = Object.entries(data).filter(([, v]) => v && typeof v === 'object').map(([id, v]) => ({
-                id: String(v.placa || id), placa: String(v.placa || id), nome: String(v.modelo || v.apelido || v.placa || 'Sem nome')
+                id: String(v.placa || id), placa: String(v.placa || id), nome: String(v.modelo || v.apelido || v.placa || 'Sem nome'), marca: String(v.marca || '')
             }));
         }
         vehicles.sort((a, b) => a.nome.localeCompare(b.nome));
@@ -555,16 +658,26 @@ function resolveVehicleId(r) {
 const resolveRecords = () => Object.values(records).forEach(list => list.forEach(r => { r.vid = resolveVehicleId(r); }));
 
 // ---- Seletor de veículo (topo) ----
-function renderVehiclePicker() { $('vp-name').textContent = vehicleLabel(currentVehicleId); }
+function renderVehiclePicker() {
+    $('vp-name').textContent = vehicleLabel(currentVehicleId);
+    const v = findVehicle(currentVehicleId);
+    const brand = v ? brandOf(v) : '';
+    $('vp-ico').innerHTML = brandLogoHtml(brand);
+    $('vp-ico').classList.toggle('has-logo', !!brand);
+}
 
 function renderVehicleSheet() {
-    const opt = (id, nome, sub) => `
+    const opt = (id, nome, sub, logo) => `
         <button class="vehicle-option ${currentVehicleId === id ? 'active' : ''}" data-vehicle="${esc(id)}">
-            <span><span class="vo-name">${esc(nome)}</span>${sub ? `<br><span class="vo-plate">${esc(sub)}</span>` : ''}</span>
+            <span class="vo-logo ${logo.has ? 'has-logo' : ''}">${logo.html}</span>
+            <span class="vo-text"><span class="vo-name">${esc(nome)}</span>${sub ? `<br><span class="vo-plate">${esc(sub)}</span>` : ''}</span>
             <span class="vo-check">${ICONS.tick}</span>
         </button>`;
-    $('vehicle-list').innerHTML = opt('all', 'Todos os veículos', `${vehicles.length} veículo(s)`) +
-        vehicles.map(v => opt(v.id, vName(v), v.placa !== '—' && norm(v.placa) !== norm(vName(v)) ? v.placa : '')).join('');
+    $('vehicle-list').innerHTML = opt('all', 'Todos os veículos', `${vehicles.length} veículo(s)`, { html: ICONS.car, has: false }) +
+        vehicles.map(v => {
+            const brand = brandOf(v);
+            return opt(v.id, vName(v), v.placa !== '—' && norm(v.placa) !== norm(vName(v)) ? v.placa : '', { html: brandLogoHtml(brand), has: !!brand });
+        }).join('');
 }
 
 function selectVehicle(id) {
@@ -1205,10 +1318,24 @@ function renderVehicleConfig() {
 
     if (sig === vehSig) return;   // não refaz os campos de nome enquanto a pessoa digita
     vehSig = sig;
-    $('alias-list').innerHTML = vehicles.map(v => `
-        <div class="alias-row"><small>${esc(v.nome)}${v.placa !== '—' ? ' · ' + esc(v.placa) : ''}</small>
-        <input type="text" maxlength="24" data-alias="${esc(v.id)}" placeholder="${esc(autoShortName(v))}" value="${esc(prefs.aliases[v.id] || '')}"></div>`).join('')
-        || '<p class="hint">Nenhum veículo cadastrado.</p>';
+    renderAliasList();
+}
+
+function renderAliasList() {
+    const brandOptions = (cur) => `<option value="">Marca: automática</option>` +
+        Object.entries(BRANDS_INFO).map(([k, b]) => `<option value="${k}" ${cur === k ? 'selected' : ''}>${esc(b.label)}</option>`).join('');
+    $('alias-list').innerHTML = vehicles.map(v => {
+        const auto = detectBrand(v);
+        const shown = brandOf(v);
+        return `
+        <div class="alias-row">
+            <div class="alias-head"><span class="alias-logo ${shown ? 'has-logo' : ''}">${brandLogoHtml(shown)}</span>
+                <small>${esc(v.nome)}${v.placa !== '—' ? ' · ' + esc(v.placa) : ''}</small></div>
+            <input type="text" maxlength="24" data-alias="${esc(v.id)}" placeholder="${esc(autoShortName(v))}" value="${esc(prefs.aliases[v.id] || '')}">
+            <select data-brand="${esc(v.id)}" aria-label="Marca">${brandOptions(prefs.brands[v.id] || '')}</select>
+            ${!auto && !prefs.brands[v.id] ? '<small class="hint" style="margin:-6px 0 6px">Marca não reconhecida: escolha acima para mostrar o logo.</small>' : ''}
+        </div>`;
+    }).join('') || '<p class="hint">Nenhum veículo cadastrado.</p>';
 }
 
 async function refreshApp() {
@@ -1242,6 +1369,13 @@ function setupConfiguracoes() {
     $('cfg-compact').onchange = (e) => { prefs.compact = e.target.checked; savePrefs(); applyPrefs(); };
     $('cfg-vehicle').onchange = (e) => { prefs.defaultVehicle = e.target.value; savePrefs(); toast('Preferência salva', 'success'); };
     $('alias-list').addEventListener('change', (e) => {
+        const bsel = e.target.closest('[data-brand]');
+        if (bsel) {   // marca escolhida manualmente
+            if (bsel.value) prefs.brands[bsel.dataset.brand] = bsel.value; else delete prefs.brands[bsel.dataset.brand];
+            savePrefs();
+            renderAliasList(); renderVehiclePicker(); renderVehicleSheet();
+            return;
+        }
         const inp = e.target.closest('[data-alias]');
         if (!inp) return;
         const val = inp.value.trim();
