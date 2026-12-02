@@ -1,8 +1,8 @@
 // ============================================================
-// SSOT Mobile - app.js  (v1.3)
+// SSOT Mobile - app.js  (v1.4)
 // ============================================================
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getDatabase, ref, onValue, update, get, query, orderByChild, equalTo } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+import { getDatabase, ref, onValue, update, set, get, query, orderByChild, equalTo } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 import {
     getAuth, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, getRedirectResult,
     GoogleAuthProvider, onAuthStateChanged, signOut
@@ -16,7 +16,7 @@ const db = getDatabase(app);
 const auth = getAuth(app);
 
 // ============ CONSTANTES ============
-const APP_VERSION = '1.3';
+const APP_VERSION = '1.4';
 const SITE = 'https://ssotransporte.github.io/';
 const URL_REQUERIMENTO = SITE + 'requerimento.html';
 const PAGE = 40;   // itens por "página" (evita travar com listas grandes)
@@ -40,8 +40,9 @@ const K_ODO_INI = ['odometro inicial', 'hodometro inicial', 'km inicial', 'odome
 const K_ODO_FIM = ['odometro final', 'hodometro final', 'km final', 'odometro de chegada', 'odometro chegada'];
 const K_DIST = ['km', 'distancia', 'km rodados', 'km rodado', 'km percorridos'];
 
-// Perfis do site principal (campo do cadastro em "users")
-const ROLE_FIELDS = ['role', 'perfil', 'tipo', 'type', 'nivel', 'profile', 'accessLevel', 'cargo', 'funcao'];
+// Onde o site principal guarda os cadastros e como identifica o perfil (Setor / Administrador)
+const USER_NODES = ['users', 'usuarios'];
+const ROLE_KEY_HINTS = ['perfil', 'role', 'tipo', 'type', 'nivel', 'cargo', 'funcao', 'profile', 'acesso', 'permiss'];
 
 // Campos dos formulários de adição
 const FIELDS = {
@@ -95,6 +96,7 @@ const ICONS = {
     chevron: '<svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>',
     chevdown: '<svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>',
     tick: '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>',
+    key: '<svg viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>',
     users: '<svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
     list: '<svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>'
 };
@@ -113,12 +115,16 @@ let dirty = true;
 let lastSync = null;
 let deferredInstall = null;
 let team = [];
+let notifs = [];
+let notifSeen = null;
+let usersNode = 'users';
+let myAccess = null;   // { key, rec, previous }
 const shown = { historico: PAGE, abastecimentos: PAGE, checklist: PAGE };
 const expandedChk = new Set();
 
 // ---- Preferências (salvas neste aparelho) ----
 let prefs = {
-    theme: 'light', defaultVehicle: 'last', compact: false,
+    theme: 'light', palette: 'verde', defaultVehicle: 'last', compact: false,
     homeTypes: { abastecimentos: true, percursos: true, servicos: true, checklists: true },
     aliases: {}
 };
@@ -141,9 +147,15 @@ function fillIcons(root = document) {
 function applyPrefs() {
     let t = prefs.theme;
     if (t === 'auto') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    document.documentElement.setAttribute('data-theme', t);
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'dark' ? '#1f7a52' : '#33b97f');
+    const root = document.documentElement;
+    root.setAttribute('data-theme', t);
+    root.setAttribute('data-palette', prefs.palette || 'verde');
     document.body.classList.toggle('compact', !!prefs.compact);
+    // cor da barra do navegador acompanha a paleta
+    const cs = getComputedStyle(root);
+    let c = cs.getPropertyValue('--header-bg').trim();
+    if (!c.startsWith('#')) c = cs.getPropertyValue('--brand').trim();
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', c || '#38bd84');
 }
 
 function toArray(x) {
@@ -250,29 +262,48 @@ function loginMsg(msg, info = false) {
     el.textContent = msg; el.classList.toggle('info', info); el.classList.remove('hidden');
 }
 
-function userRole(rec) {
-    for (const k of ROLE_FIELDS) if (rec[k] != null && rec[k] !== '') return norm(rec[k]);
-    return '';
+// Lê o perfil do cadastro: procura em campos como "perfil", "tipo", "role"... (ex.: "Setor", "Administrador")
+function roleValues(rec) {
+    const out = [];
+    for (const [k, v] of Object.entries(rec || {})) {
+        if (typeof v !== 'string' && typeof v !== 'number') continue;
+        const kn = norm(k);
+        if (ROLE_KEY_HINTS.some(h => kn.includes(h))) out.push(norm(v));
+    }
+    return out;
 }
-const isAdminRec = (rec) => rec.isAdmin === true || rec.admin === true || /admin/.test(userRole(rec));
-const isSetorRec = (rec) => /setor/.test(userRole(rec));
+const isAdminRec = (rec) => !!rec && (rec.isAdmin === true || rec.admin === true || roleValues(rec).some(v => v.includes('admin')));
+const isSetorRec = (rec) => !!rec && roleValues(rec).some(v => v.includes('setor'));
+const roleLabel = (rec) => isAdminRec(rec) ? 'Administrador' : isSetorRec(rec) ? 'Setor' : 'Usuário comum';
 
 async function findUserRecord(user) {
-    const byUid = await get(ref(db, 'users/' + user.uid));
-    if (byUid.exists()) return { key: user.uid, rec: byUid.val() };
-    if (user.email) {
-        for (const mail of [...new Set([user.email, user.email.toLowerCase()])]) {
-            const q = await get(query(ref(db, 'users'), orderByChild('email'), equalTo(mail)));
-            let found = null;
-            if (q.exists()) q.forEach(c => { if (!found) found = { key: c.key, rec: c.val() }; });
-            if (found) return found;
+    let errors = 0;
+    for (const node of USER_NODES) {
+        let failed = false;
+        const attempts = [
+            () => get(ref(db, `${node}/${user.uid}`)),
+            () => get(query(ref(db, node), orderByChild('uid'), equalTo(user.uid))),
+            ...(user.email ? [...new Set([user.email, user.email.toLowerCase()])].map(m =>
+                () => get(query(ref(db, node), orderByChild('email'), equalTo(m)))) : [])
+        ];
+        for (let i = 0; i < attempts.length; i++) {
+            try {
+                const snap = await attempts[i]();
+                if (!snap.exists()) continue;
+                if (i === 0) { usersNode = node; return { key: user.uid, rec: snap.val() }; }
+                let found = null;
+                snap.forEach(c => { if (!found) found = { key: c.key, rec: c.val() }; });
+                if (found) { usersNode = node; return found; }
+            } catch (e) { failed = true; console.warn('[Acesso]', node, e.code || e.message); }
         }
+        if (failed) errors++;
     }
+    if (errors === USER_NODES.length) throw new Error('Sem leitura do cadastro de usuários');
     return null;
 }
 
-// Regras: só entra quem tem cadastro aprovado no site principal (mesmo e-mail) e é
-// administrador ou usuário de SETOR. Usuário comum não entra.
+// Regras: só entra quem tem cadastro aprovado no site principal (mesmo e-mail) e tem perfil
+// ADMINISTRADOR ou SETOR. Usuário comum não entra.
 async function checkAccess(user) {
     try {
         const found = await findUserRecord(user);
@@ -286,9 +317,9 @@ async function checkAccess(user) {
         if (blocked) return { ok: false, reason: 'pending' };
 
         const admin = isAdminRec(rec);
-        if (!admin && !isSetorRec(rec)) return { ok: false, reason: 'role', role: userRole(rec) };
+        if (!admin && !isSetorRec(rec)) return { ok: false, reason: 'role', role: roleValues(rec).join(', ') };
         if (!admin && rec.appAccess === false) return { ok: false, reason: 'disabled' };
-        return { ok: true, admin, key: found.key };
+        return { ok: true, admin, key: found.key, rec };
     } catch (err) {
         console.error('[Acesso]', err);
         return { ok: false, reason: 'error' };
@@ -307,7 +338,7 @@ async function denyAccess(user, res) {
 
     const msgs = {
         error: 'Não foi possível verificar seu acesso agora. Tente novamente em instantes.',
-        role: `Este aplicativo é exclusivo para usuários de setor e administradores. (Perfil: ${res.role || 'não identificado'})`,
+        role: `Este aplicativo é exclusivo para os perfis Setor e Administrador. (Perfil encontrado: ${res.role || 'não identificado'})`,
         disabled: 'Seu acesso ao aplicativo foi desativado por um administrador.',
         pending: 'Seu cadastro ainda não foi aprovado pelo administrador.',
         notfound: 'Não encontramos um cadastro aprovado com este e-mail.'
@@ -337,25 +368,46 @@ onAuthStateChanged(auth, async (user) => {
 function startSession(user, access) {
     currentUser = user;
     isAdmin = !!access.admin;
+    myAccess = { key: access.key, rec: access.rec, previous: access.rec?.appUltimoAcesso || '' };
     $('login-error').classList.add('hidden');
     $('login-screen').classList.add('hidden');
     $('app-screen').classList.remove('hidden');
     $('cfg-team-card').classList.toggle('hidden', !isAdmin);
     renderProfile(user);
     iniciarApp();
+    registerAccess(access.key);
 }
 
 function endSession() {
-    currentUser = null; isAdmin = false;
+    currentUser = null; isAdmin = false; myAccess = null;
     unsubscribers.forEach(u => { try { u(); } catch (e) {} });
     unsubscribers = [];
     appStarted = false;
     records = { abastecimentos: [], checklists: [], percursos: [], servicos: [] };
-    vehicles = []; team = [];
+    vehicles = []; team = []; notifs = []; notifSeen = null;
     Object.keys(loaded).forEach(k => loaded[k] = false);
     $('cfg-team-card').classList.add('hidden');
+    $('notif-badge').classList.add('hidden');
+    $('hero').classList.remove('hidden');
     $('login-screen').classList.remove('hidden');
     $('app-screen').classList.add('hidden');
+}
+
+// Guarda quando e de onde a pessoa acessou o app (aparece em Configurações › Acessos)
+function deviceLabel() {
+    const ua = navigator.userAgent;
+    const os = /Android/i.test(ua) ? 'Android' : /iPhone|iPad|iPod/i.test(ua) ? 'iPhone/iPad' : /Windows/i.test(ua) ? 'Windows'
+        : /Mac/i.test(ua) ? 'Mac' : /Linux/i.test(ua) ? 'Linux' : 'Dispositivo';
+    const br = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Chrome\//.test(ua) ? 'Chrome'
+        : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : '';
+    const pwa = matchMedia('(display-mode: standalone)').matches ? ' (app instalado)' : '';
+    return os + (br ? ' · ' + br : '') + pwa;
+}
+async function registerAccess(key) {
+    if (!key) return;
+    try {
+        await update(ref(db, `${usersNode}/${key}`), { appUltimoAcesso: new Date().toISOString(), appDispositivo: deviceLabel() });
+    } catch (e) { console.warn('[Acesso] não foi possível registrar o acesso:', e.code || e.message); }
 }
 
 function renderProfile(user) {
@@ -415,6 +467,7 @@ function iniciarApp() {
     }
     carregarVeiculos();
     carregarRegistros();
+    carregarNotificacoes();
     if (isAdmin) carregarEquipe();
 }
 
@@ -938,6 +991,7 @@ function setupNavegacao() {
             document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
             $('tab-' + btn.dataset.tab).classList.add('active');
             activeTab = btn.dataset.tab;
+            $('hero').classList.toggle('hidden', activeTab === 'configuracoes');   // sem seletor de veículo em Configurações
             window.scrollTo({ top: 0 });
             if (appStarted) renderActiveList();
         };
@@ -946,7 +1000,7 @@ function setupNavegacao() {
 
 // ============ EQUIPE (somente administradores) ============
 function carregarEquipe() {
-    const unsub = onValue(ref(db, 'users'), (snap) => {
+    const unsub = onValue(ref(db, usersNode), (snap) => {
         team = [];
         snap.forEach(c => {
             const v = c.val();
@@ -958,7 +1012,9 @@ function carregarEquipe() {
                 admin: isAdminRec(v),
                 setor: isSetorRec(v),
                 appAccess: v.appAccess !== false,
-                self: c.key === currentUser?.uid
+                lastAccess: v.appUltimoAcesso || '',
+                device: v.appDispositivo || '',
+                self: c.key === currentUser?.uid || c.key === myAccess?.key
             });
         });
         const rank = (m) => m.admin ? 0 : m.setor ? 1 : 2;
@@ -972,8 +1028,6 @@ function carregarEquipe() {
 }
 
 function renderTeam() {
-    const eligible = team.filter(m => m.admin || m.setor);
-    $('team-count').textContent = eligible.length;
     if (!team.length) { $('team-list').innerHTML = '<p class="hint">Nenhum usuário encontrado.</p>'; return; }
     $('team-list').innerHTML = team.map(m => {
         const tag = m.admin ? '<span class="role-tag admin">Administrador</span>'
@@ -993,13 +1047,142 @@ function setupTeam() {
         const sw = e.target.closest('[data-team]');
         if (!sw) return;
         try {
-            await update(ref(db, 'users/' + sw.dataset.team), { appAccess: sw.checked });
+            await update(ref(db, `${usersNode}/${sw.dataset.team}`), { appAccess: sw.checked });
             toast(sw.checked ? 'Acesso ao app liberado' : 'Acesso ao app bloqueado', 'success');
         } catch (err) {
             sw.checked = !sw.checked;
             toast('Não foi possível alterar: ' + (err.message || err), 'error');
         }
     });
+
+    // "Configurar Equipe": abre a pergunta, mas as duas opções AINDA NÃO fazem nada.
+    const sheet = $('team-sheet');
+    $('btn-team-config').onclick = () => sheet.classList.remove('hidden');
+    sheet.querySelector('.action-sheet-overlay').onclick = () => sheet.classList.add('hidden');
+    $('team-cancel').onclick = () => sheet.classList.add('hidden');
+    $('team-edit-nick').onclick = () => { /* sem funcionalidade por enquanto */ };
+    $('team-delete-all').onclick = () => { /* sem funcionalidade por enquanto */ };
+}
+
+// ============ NOTIFICAÇÕES (enviadas pelo site principal) ============
+const NOTIF_TYPES = { info: 'Info', success: 'Sucesso', warning: 'Aviso', danger: 'Urgente' };
+const notifRead = (n) => !!(n.readBy && currentUser && n.readBy[currentUser.uid]);
+
+function fmtDateTime(iso) {
+    const d = new Date(iso);
+    return isNaN(d) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function carregarNotificacoes() {
+    const unsub = onValue(ref(db, 'notifications'), (snap) => {
+        const list = [];
+        snap.forEach(c => { const v = c.val(); if (v && typeof v === 'object') list.push({ ...v, id: c.key }); });
+        notifs = list
+            .filter(n => n.active !== false && (n.target === 'all' || n.target === currentUser?.uid))
+            .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+
+        // aviso rápido quando chega uma notificação nova com o app aberto
+        if (notifSeen) notifs.filter(n => !notifSeen.has(n.id) && !notifRead(n)).forEach(n => toast('Nova notificação: ' + (n.title || '')));
+        notifSeen = new Set(notifs.map(n => n.id));
+
+        updateNotifBadge();
+        if (!$('notif-sheet').classList.contains('hidden')) renderNotifList();
+    }, (err) => console.warn('[Notificações]', err.code || err.message));
+    unsubscribers.push(unsub);
+}
+
+function updateNotifBadge() {
+    const n = notifs.filter(x => !notifRead(x)).length;
+    const b = $('notif-badge');
+    b.textContent = n > 99 ? '99+' : String(n);
+    b.classList.toggle('hidden', n === 0);
+}
+
+function renderNotifList() {
+    const box = $('notif-list');
+    if (!notifs.length) { box.innerHTML = '<p class="empty-msg">Nenhuma notificação.</p>'; return; }
+    box.innerHTML = notifs.map(n => {
+        const type = NOTIF_TYPES[n.type] ? n.type : 'info';
+        return `
+            <div class="notif-card ${type} ${notifRead(n) ? '' : 'unread'}">
+                <div class="notif-top">
+                    <div class="notif-title">${esc(n.title || 'Sem título')}</div>
+                    <span class="notif-type ${type}">${NOTIF_TYPES[type]}</span>
+                </div>
+                <div class="notif-msg">${esc(n.message || '')}</div>
+                <div class="notif-foot"><span>Enviado por ${esc(n.senderName || 'Admin')}</span><span>${esc(fmtDateTime(n.timestamp))}</span></div>
+            </div>`;
+    }).join('');
+}
+
+function openNotifs() {
+    renderNotifList();
+    $('notif-sheet').classList.remove('hidden');
+    // marca como lidas (igual ao site principal)
+    notifs.filter(n => !notifRead(n)).forEach(n => {
+        set(ref(db, `notifications/${n.id}/readBy/${currentUser.uid}`), true).catch(e => console.warn('[Notificações]', e.code || e.message));
+    });
+}
+
+function setupNotifs() {
+    $('notif-btn').onclick = openNotifs;
+    $('notif-close').onclick = () => $('notif-sheet').classList.add('hidden');
+    $('notif-sheet').addEventListener('click', (e) => { if (e.target.id === 'notif-sheet') $('notif-sheet').classList.add('hidden'); });
+}
+
+// ============ ACESSOS ============
+function fmtWhen(iso) {
+    if (!iso) return 'Nunca acessou';
+    const d = new Date(iso);
+    if (isNaN(d)) return '—';
+    const min = Math.floor((Date.now() - d) / 60000);
+    if (min < 1) return 'Agora';
+    if (min < 60) return `há ${min} min`;
+    const hm = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    if (d.toDateString() === new Date().toDateString()) return `Hoje ${hm}`;
+    if (d.toDateString() === new Date(Date.now() - 864e5).toDateString()) return `Ontem ${hm}`;
+    return d.toLocaleDateString('pt-BR') + ' ' + hm;
+}
+
+function openAccess() {
+    const box = $('access-list');
+    if (isAdmin && team.length) {
+        // administrador vê todos os usuários e quando acessaram o app pela última vez
+        const rows = [...team].sort((a, b) => new Date(b.lastAccess || 0) - new Date(a.lastAccess || 0));
+        box.innerHTML = rows.map(m => {
+            const allowed = (m.admin || m.setor) && m.appAccess;
+            const perfil = m.admin ? 'Administrador' : m.setor ? 'Setor' : 'Usuário comum';
+            const estado = allowed ? 'Com acesso ao app' : (m.admin || m.setor) ? 'Acesso bloqueado' : 'Sem acesso ao app';
+            return `
+                <div class="access-row">
+                    <span class="access-state ${allowed ? 'on' : 'off'}"></span>
+                    <div class="access-info">
+                        <div class="access-name">${esc(m.name)}${m.self ? ' (você)' : ''}</div>
+                        <div class="access-meta">${esc(perfil)} · ${esc(estado)}${m.device ? '<br>' + esc(m.device) : ''}</div>
+                    </div>
+                    <div class="access-when">${esc(fmtWhen(m.lastAccess))}</div>
+                </div>`;
+        }).join('');
+    } else {
+        // usuário de setor vê o próprio acesso
+        const name = currentUser?.displayName || currentUser?.email || 'Você';
+        box.innerHTML = `
+            <div class="access-row">
+                <span class="access-state on"></span>
+                <div class="access-info">
+                    <div class="access-name">${esc(name)} (você)</div>
+                    <div class="access-meta">Setor · Com acesso ao app<br>${esc(deviceLabel())}${myAccess?.previous ? '<br>Acesso anterior: ' + esc(fmtWhen(myAccess.previous)) : ''}</div>
+                </div>
+                <div class="access-when">Agora</div>
+            </div>`;
+    }
+    $('access-sheet').classList.remove('hidden');
+}
+
+function setupAccess() {
+    $('btn-access').onclick = openAccess;
+    $('access-close').onclick = () => $('access-sheet').classList.add('hidden');
+    $('access-sheet').querySelector('.action-sheet-overlay').onclick = () => $('access-sheet').classList.add('hidden');
 }
 
 // ============ CONFIGURAÇÕES ============
@@ -1042,6 +1225,14 @@ async function refreshApp() {
 function setupConfiguracoes() {
     $('cfg-theme').value = prefs.theme;
     $('cfg-compact').checked = !!prefs.compact;
+    const markPalette = () => document.querySelectorAll('#palette-grid .swatch')
+        .forEach(b => b.classList.toggle('active', b.dataset.palette === (prefs.palette || 'verde')));
+    $('palette-grid').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-palette]');
+        if (!b) return;
+        prefs.palette = b.dataset.palette; savePrefs(); applyPrefs(); markPalette();
+    });
+    markPalette();
     document.querySelectorAll('[data-home]').forEach(cb => {
         cb.checked = !!prefs.homeTypes[cb.dataset.home];
         cb.onchange = () => { prefs.homeTypes[cb.dataset.home] = cb.checked; savePrefs(); resetPaging(); renderActiveList(); };
@@ -1093,6 +1284,8 @@ function init() {
     setupModal();
     setupConfiguracoes();
     setupTeam();
+    setupNotifs();
+    setupAccess();
     renderStatus();
 }
 init();
