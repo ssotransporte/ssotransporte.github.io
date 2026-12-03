@@ -4029,3 +4029,87 @@ body.dark-theme #admin-print-requests:hover:not(:disabled) {
     display: none !important;
   }
 }
+
+
+/* ============================================================
+   OPERAÇÕES — LISTA COMPACTA
+   ============================================================ */
+.op-list { display: flex; flex-direction: column; gap: 8px; }
+.op-item {
+    display: flex; align-items: center; gap: 14px;
+    padding: 12px 14px;
+    background: #fff;
+    border: 1px solid #e5e9ef;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: border-color .15s ease, box-shadow .15s ease;
+}
+.op-item:hover { border-color: #b9c4d3; box-shadow: 0 2px 10px rgba(15, 23, 42, .06); }
+.op-item-icon {
+    width: 40px; height: 40px; flex-shrink: 0;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: #e8f0fb; color: #2563eb;
+}
+.op-item-icon .si { width: 20px; height: 20px; }
+.op-icon-viagens        { background: #e8f0fb; color: #2563eb; }
+.op-icon-veiculos       { background: #eceff3; color: #475569; }
+.op-icon-abastecimentos { background: #fdeee0; color: #d97706; }
+.op-icon-servicos       { background: #e6f6ee; color: #16a34a; }
+.op-icon-despesas       { background: #fde8e8; color: #dc2626; }
+.op-icon-leituras       { background: #efe9fb; color: #7c3aed; }
+.op-icon-checklist      { background: #e0f5f5; color: #0d9488; }
+.op-item-main { flex: 1; min-width: 0; }
+.op-item-title {
+    font-weight: 600; font-size: .95rem; color: #1e293b;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.op-item-sub {
+    margin-top: 2px; font-size: .8rem; color: #64748b;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.op-item-side { text-align: right; flex-shrink: 0; }
+.op-item-value { font-weight: 700; font-size: .95rem; color: #1e293b; }
+.op-item-warn { font-size: .75rem; color: #b45309; font-weight: 600; }
+.op-item-actions { display: flex; gap: 4px; flex-shrink: 0; opacity: .55; transition: opacity .15s ease; }
+.op-item:hover .op-item-actions { opacity: 1; }
+.op-btn {
+    width: 32px; height: 32px;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: transparent; border: 0; border-radius: 8px;
+    color: #64748b; cursor: pointer;
+}
+.op-btn:hover { background: #f1f5f9; color: #1e293b; }
+.op-btn-danger:hover { background: #fde8e8; color: #dc2626; }
+.op-sort-row { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+.op-sort-row .filter-select { min-width: 180px; }
+
+@media (max-width: 640px) {
+    .op-item { padding: 10px 12px; gap: 10px; }
+    .op-item-icon { width: 36px; height: 36px; }
+    .op-item-actions { opacity: 1; }
+}
+
+body.dark-theme .op-item { background: #232323; border-color: #3a3a3a; }
+body.dark-theme .op-item:hover { border-color: #55606e; }
+body.dark-theme .op-item-title, body.dark-theme .op-item-value { color: #f1f5f9; }
+body.dark-theme .op-item-sub { color: #94a3b8; }
+body.dark-theme .op-btn { color: #94a3b8; }
+body.dark-theme .op-btn:hover { background: #2f3640; color: #f1f5f9; }
+
+/* ============================================================
+   REGISTRO DE SOLICITAÇÕES
+   ============================================================ */
+.registro-summary {
+    display: flex; align-items: center; gap: 18px;
+    margin: 16px 0;
+    padding: 18px 20px;
+    background: #f1f5f9;
+    border-radius: 12px;
+}
+.registro-total { font-size: 2.6rem; font-weight: 800; line-height: 1; color: #1e3a5f; min-width: 64px; }
+.registro-summary-text { display: flex; flex-direction: column; gap: 2px; font-size: .85rem; color: #64748b; }
+.registro-summary-text strong { color: #1e293b; font-size: .95rem; }
+body.dark-theme .registro-summary { background: #2a2f36; }
+body.dark-theme .registro-total { color: #7fb0f0; }
+body.dark-theme .registro-summary-text strong { color: #f1f5f9; }
