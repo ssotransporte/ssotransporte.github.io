@@ -94,7 +94,7 @@ export function updateHistoryTable() {
             (h.user && h.user.toLowerCase().includes(s)) ||
             (h.action && h.action.toLowerCase().includes(s)) ||
             (h.details && h.details.toLowerCase().includes(s)) ||
-            (h.requestNum && h.requestNum.toLowerCase().includes(s))
+            (h.requestNum && String(h.requestNum).toLowerCase().includes(s))
         );
     }
 
