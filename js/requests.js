@@ -1,7 +1,9 @@
 // ============================================================
-// SSOT - SOLICITAÇÕES DE TRANSPORTE (v14.1)
-// Novidades v14.1:
-//  - FEAT: Botão "Registro" com filtro por período (7d, 30d, Custom)
+// SSOT - SOLICITAÇÕES DE TRANSPORTE (v14.2)
+// Novidades v14.2:
+//  - Botão "Registro" (mês anterior, personalizado, todo o período)
+//  - Removido o contador ao lado do título "Solicitações"
+//  - Datas de hoje/criação passam a usar o fuso local
 //  - Mantido v14.0 (Paginação admin + PDF inline)
 // ============================================================
 
@@ -12,7 +14,7 @@ import {
 import {
     showNotification, showAlert, formatDateTime, escapeHtml, debounce,
     getStatusText, getStatusBadgeClass, getPrioridadeBadgeClass,
-    getVeiculoText, truncate
+    getVeiculoText, truncate, parseDateSafe, dateToKey
 } from './utils.js';
 
 import { addHistory } from './history.js';
@@ -100,7 +102,7 @@ export async function createRequest(formData) {
         observacoes: formData.observacoes || '',
         solicitanteUid: _currentUser.uid,
         solicitanteEmail: _currentUser.email,
-        dataSolicitacao: new Date().toISOString().slice(0, 10),
+        dataSolicitacao: dateToKey(new Date()),
         status: 'pendente',
         timestamp: new Date().toISOString(),
         updatedBy: _currentUser.name
@@ -139,7 +141,7 @@ export async function createAdminRequest(formData) {
         observacoes: formData.observacoes,
         solicitanteUid: _currentUser.uid,
         solicitanteEmail: formData.email,
-        dataSolicitacao: new Date().toISOString().slice(0, 10),
+        dataSolicitacao: dateToKey(new Date()),
         status: 'pendente',
         timestamp: new Date().toISOString(),
         updatedBy: _currentUser.name
@@ -415,83 +417,214 @@ export async function moveToTrash(id) {
 }
 
 // ============================================================
-// REGISTRO (NOVO - SOLICITADO)
+// REGISTRO — consulta de solicitações por período
 // ============================================================
+let _registroPeriod = 'prev-month';
+let _registroDetailsOpen = false;
+
+function ensureRegistroUI() {
+    const refresh = document.getElementById('admin-refresh');
+    if (refresh && !document.getElementById('admin-registro-btn')) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'admin-registro-btn';
+        btn.className = 'btn btn-secondary btn-sm';
+        btn.innerHTML = '<svg class="si"><use href="#i-history"/></svg> Registro';
+        btn.addEventListener('click', openRegistroModal);
+        refresh.insertAdjacentElement('afterend', btn);
+    }
+
+    if (document.getElementById('registro-modal')) return;
+
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.id = 'registro-modal';
+    overlay.innerHTML = `
+        <div class="modal modal-large">
+            <div class="modal-header">
+                <h3>Registro de Solicitações</h3>
+                <button class="modal-close" type="button" onclick="closeRegistroModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="tabs-inner" id="registro-period-tabs">
+                    <button type="button" class="tab-inner active" data-period="prev-month">Mês anterior</button>
+                    <button type="button" class="tab-inner" data-period="custom">Personalizado</button>
+                    <button type="button" class="tab-inner" data-period="all">Todo o período</button>
+                </div>
+
+                <div class="form-row" id="registro-custom-range" style="display:none;margin-top:12px;">
+                    <div class="form-col">
+                        <div class="form-group">
+                            <label for="registro-start">De</label>
+                            <input type="date" id="registro-start" class="form-control">
+                        </div>
+                    </div>
+                    <div class="form-col">
+                        <div class="form-group">
+                            <label for="registro-end">Até</label>
+                            <input type="date" id="registro-end" class="form-control">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="registro-summary">
+                    <div class="registro-total" id="registro-total">0</div>
+                    <div class="registro-summary-text">
+                        <strong id="registro-total-label">solicitações no período</strong>
+                        <span id="registro-range-label"></span>
+                        <span id="registro-status-line"></span>
+                    </div>
+                </div>
+
+                <button type="button" class="btn btn-secondary btn-sm" id="registro-details-toggle">Ver detalhes</button>
+
+                <div id="registro-details" style="display:none;margin-top:14px;">
+                    <div class="table-responsive">
+                        <table class="table">
+                            <thead><tr><th>Nº</th><th>Solicitante</th><th>Destino</th><th>Registrada em</th><th>Status</th></tr></thead>
+                            <tbody id="registro-table-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closeRegistroModal()">Fechar</button>
+            </div>
+        </div>`;
+    document.body.appendChild(overlay);
+
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) closeRegistroModal(); });
+
+    overlay.querySelectorAll('#registro-period-tabs .tab-inner').forEach(tab => {
+        tab.addEventListener('click', () => setRegistroPeriod(tab.dataset.period));
+    });
+    overlay.querySelector('#registro-start').addEventListener('change', calculateRegistros);
+    overlay.querySelector('#registro-end').addEventListener('change', calculateRegistros);
+    overlay.querySelector('#registro-details-toggle').addEventListener('click', () => {
+        _registroDetailsOpen = !_registroDetailsOpen;
+        applyRegistroDetailsState();
+    });
+}
+
+function applyRegistroDetailsState() {
+    const box = document.getElementById('registro-details');
+    const btn = document.getElementById('registro-details-toggle');
+    if (box) box.style.display = _registroDetailsOpen ? 'block' : 'none';
+    if (btn) btn.textContent = _registroDetailsOpen ? 'Ocultar detalhes' : 'Ver detalhes';
+}
+
+function getRequestMoment(r) {
+    return parseDateSafe(r.timestamp) || parseDateSafe(r.dataSolicitacao);
+}
+
+function getRegistroRange() {
+    if (_registroPeriod === 'all') return { start: null, end: null };
+
+    if (_registroPeriod === 'custom') {
+        const ini = document.getElementById('registro-start')?.value;
+        const fim = document.getElementById('registro-end')?.value;
+        return {
+            start: ini ? new Date(ini + 'T00:00:00') : null,
+            end: fim ? new Date(fim + 'T23:59:59') : null,
+            custom: true
+        };
+    }
+
+    const now = new Date();
+    return {
+        start: new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0),
+        end: new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59)
+    };
+}
+
 export function openRegistroModal() {
-    const modal = document.getElementById('registro-modal');
-    if (modal) modal.classList.add('active');
-    
-    // Reseta os valores ao abrir
-    const periodSelect = document.getElementById('registro-periodo');
-    if (periodSelect) periodSelect.value = '7';
-    
-    const customDates = document.getElementById('registro-custom-dates');
-    if (customDates) customDates.style.display = 'none';
-    
+    ensureRegistroUI();
+    _registroPeriod = 'prev-month';
+    _registroDetailsOpen = false;
+
+    document.querySelectorAll('#registro-period-tabs .tab-inner').forEach(t => {
+        t.classList.toggle('active', t.dataset.period === _registroPeriod);
+    });
+    const custom = document.getElementById('registro-custom-range');
+    if (custom) custom.style.display = 'none';
+    ['registro-start', 'registro-end'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+
+    applyRegistroDetailsState();
     calculateRegistros();
+    document.getElementById('registro-modal')?.classList.add('active');
 }
 
 export function closeRegistroModal() {
-    const modal = document.getElementById('registro-modal');
-    if (modal) modal.classList.remove('active');
+    document.getElementById('registro-modal')?.classList.remove('active');
 }
 
-export function toggleRegistroCustomDates() {
-    const val = document.getElementById('registro-periodo')?.value;
-    const box = document.getElementById('registro-custom-dates');
-    
-    if (val === 'custom') {
-        if (box) box.style.display = 'grid';
-        const today = new Date();
-        const past = new Date();
-        past.setDate(today.getDate() - 7);
-        
-        const ini = document.getElementById('registro-data-ini');
-        const fim = document.getElementById('registro-data-fim');
-        if (ini) ini.value = past.toISOString().slice(0, 10);
-        if (fim) fim.value = today.toISOString().slice(0, 10);
-    } else {
-        if (box) box.style.display = 'none';
-    }
+export function setRegistroPeriod(period) {
+    _registroPeriod = period;
+    document.querySelectorAll('#registro-period-tabs .tab-inner').forEach(t => {
+        t.classList.toggle('active', t.dataset.period === period);
+    });
+    const custom = document.getElementById('registro-custom-range');
+    if (custom) custom.style.display = period === 'custom' ? 'flex' : 'none';
     calculateRegistros();
 }
 
 export function calculateRegistros() {
-    const period = document.getElementById('registro-periodo')?.value;
-    let count = 0;
-    const now = new Date();
-
-    if (period === '7' || period === '30') {
-        const days = parseInt(period);
-        const limitDate = new Date();
-        limitDate.setDate(now.getDate() - days);
-        limitDate.setHours(0, 0, 0, 0);
-        
-        count = _requests.filter(r => {
-            if (!r.timestamp) return false;
-            return new Date(r.timestamp) >= limitDate;
-        }).length;
-    } else if (period === 'custom') {
-        const ini = document.getElementById('registro-data-ini')?.value;
-        const fim = document.getElementById('registro-data-fim')?.value;
-        if (!ini || !fim) {
-            const totalEl = document.getElementById('registro-total');
-            if (totalEl) totalEl.textContent = '0';
-            return;
-        }
-        
-        const dIni = new Date(ini + 'T00:00:00');
-        const dFim = new Date(fim + 'T23:59:59');
-        
-        count = _requests.filter(r => {
-            if (!r.timestamp) return false;
-            const d = new Date(r.timestamp);
-            return d >= dIni && d <= dFim;
-        }).length;
-    }
-    
     const totalEl = document.getElementById('registro-total');
-    if (totalEl) totalEl.textContent = count;
+    if (!totalEl) return;
+
+    const range = getRegistroRange();
+    const rangeLabel = document.getElementById('registro-range-label');
+    const statusLine = document.getElementById('registro-status-line');
+    const tbody = document.getElementById('registro-table-body');
+
+    let list = _requests.slice();
+    if (range.start || range.end) {
+        list = list.filter(r => {
+            const d = getRequestMoment(r);
+            if (!d) return false;
+            if (range.start && d < range.start) return false;
+            if (range.end && d > range.end) return false;
+            return true;
+        });
+    }
+
+    list.sort((a, b) => (getRequestMoment(b) || 0) - (getRequestMoment(a) || 0));
+    totalEl.textContent = list.length;
+
+    if (rangeLabel) {
+        if (_registroPeriod === 'all') {
+            rangeLabel.textContent = 'Desde o primeiro registro';
+        } else if (range.start && range.end) {
+            rangeLabel.textContent = `${formatDateTime(range.start).slice(0, 10)} a ${formatDateTime(range.end).slice(0, 10)}`;
+        } else if (range.custom) {
+            rangeLabel.textContent = 'Informe as datas inicial e final';
+        }
+    }
+
+    if (statusLine) {
+        const byStatus = {};
+        list.forEach(r => { const k = getStatusText(r.status); byStatus[k] = (byStatus[k] || 0) + 1; });
+        statusLine.textContent = Object.entries(byStatus).map(([k, v]) => `${k}: ${v}`).join(' · ');
+    }
+
+    if (tbody) {
+        if (list.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="5" class="table-empty"><p>Nenhum registro neste período.</p></td></tr>';
+        } else {
+            tbody.innerHTML = list.map(r => `
+                <tr style="cursor:pointer;" onclick="closeRegistroModal(); viewRequest('${r.id}', true)">
+                    <td><strong>${escapeHtml(r.numero || '—')}</strong></td>
+                    <td>${escapeHtml(r.solicitante || '—')}</td>
+                    <td>${escapeHtml(r.destino || '—')}</td>
+                    <td>${formatDateTime(getRequestMoment(r))}</td>
+                    <td><span class="badge ${getStatusBadgeClass(r.status)}">${getStatusText(r.status)}</span></td>
+                </tr>
+            `).join('');
+        }
+    }
 }
 
 // ============================================================
@@ -694,6 +827,9 @@ export function updateUserFilter() {
 }
 
 export function setupRequestFilters() {
+    ensureRegistroUI();
+    updateRequestsCount();
+
     const us = document.getElementById('user-search');
     if (us) us.addEventListener('input', debounce(updateUserTable, 250));
 
@@ -797,24 +933,17 @@ export function closeViewModal() {
 }
 
 function updateRequestsCount() {
-    const adminCount = document.getElementById('admin-requests-count');
-    if (adminCount) adminCount.textContent = _requests.length;
-
-    const userCount = document.getElementById('user-requests-count');
-    if (userCount && _currentUser) {
-        const mine = _requests.filter(r =>
-            r.solicitanteUid === _currentUser.uid ||
-            r.solicitanteEmail === _currentUser.email
-        );
-        userCount.textContent = mine.length;
-    }
+    // O número ao lado do título foi removido da interface.
+    ['admin-requests-count', 'user-requests-count'].forEach(id => {
+        document.getElementById(id)?.remove();
+    });
 }
 
 export function renderTodayRequestsWidget() {
     const container = document.getElementById('dashboard-today-requests');
     if (!container) return;
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = dateToKey(new Date());
     const todayReqs = _requests.filter(r =>
         (r.dataSolicitacao === today) || (r.saida && r.saida.slice(0, 10) === today)
     );
@@ -978,8 +1107,8 @@ window.requestCancellation = requestCancellation;
 window.changeAdminPage = changeAdminPage;
 window.openRegistroModal = openRegistroModal;
 window.closeRegistroModal = closeRegistroModal;
-window.toggleRegistroCustomDates = toggleRegistroCustomDates;
 window.calculateRegistros = calculateRegistros;
+window.setRegistroPeriod = setRegistroPeriod;
 window.changeStatus = async (id, status) => {
     await changeRequestStatus(id, status);
     closeViewModal();
