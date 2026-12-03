@@ -100,7 +100,7 @@ export async function deleteNotification(id) {
 export async function markNotificationAsRead(notifId) {
     if (!_currentUser) return;
     try {
-        await update(ref(_db, `notifications/${notifId}/readBy/${_currentUser.uid}`), true);
+        await set(ref(_db, `notifications/${notifId}/readBy/${_currentUser.uid}`), true);
     } catch (err) {
         console.warn('[Notifications]', err);
     }
