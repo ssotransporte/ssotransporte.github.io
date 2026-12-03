@@ -81,6 +81,7 @@ export async function addSlotBlock(date, start, end) {
     const updates = {};
     intervals.forEach(time => {
         const key = time.replace(':', '-');
+        if (_slots[date]?.[key]) return;   // preserva horários existentes e reservados
         updates[key] = {
             time, date, available: true,
             createdBy: _currentUser?.name || 'Sistema',
@@ -88,10 +89,16 @@ export async function addSlotBlock(date, start, end) {
         };
     });
 
+    const novos = Object.keys(updates).length;
+    if (novos === 0) {
+        await sstAlert('Todos os horários desse intervalo já existem nesse dia.', 'Nada a adicionar', 'info');
+        return;
+    }
+
     try {
         await update(ref(_db, 'schedule/' + date), updates);
-        await addHistory('Agenda Atualizada', date, `${intervals.length} horários adicionados (${start} às ${end})`);
-        showNotification('Bloco Adicionado', `${intervals.length} horários criados para ${formatDate(date)}.`, 'success');
+        await addHistory('Agenda Atualizada', date, `${novos} horários adicionados (${start} às ${end})`);
+        showNotification('Bloco Adicionado', `${novos} horários criados para ${formatDate(date)}.`, 'success');
     } catch (err) {
         console.error('[Schedule]', err);
         await sstAlert('Não foi possível adicionar.\n\nVerifique as regras do Firebase.', 'Erro', 'danger');
@@ -230,7 +237,7 @@ export function populateUserTimeSlots() {
     });
 
     if (!hasAny) {
-        select.innerHTML = '<option value="">Nenhum horário disponível hoje</option>';
+        select.innerHTML = '<option value="">Nenhum horário disponível</option>';
     }
 }
 
