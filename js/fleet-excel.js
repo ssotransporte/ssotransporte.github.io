@@ -78,6 +78,7 @@ let _sortDir = 1;
 let _unsub = null;
 let _firebaseReady = false;
 let _viewMode = 'cards';
+let _optsOpen = false;
 
 function openModalSafe(id) {
     const el = document.getElementById(id);
@@ -551,23 +552,18 @@ function renderDataPanel(key, aba) {
                 <div class="card-header-title">
                     <svg class="si si-fw"><use href="#${aba.icon}"/></svg>
                     <h2>${escapeHtml(aba.label)}</h2>
-                    <span class="card-header-count">${hasHeaders ? total : 0}</span>
                 </div>
                 <div class="action-buttons fleet-toolbar">
                     <div class="fleet-view-toggle">
                         <button class="btn btn-sm ${_viewMode === 'cards' ? 'btn-primary' : 'btn-secondary'}"
-                                onclick="window.fleetExcelSetView('cards')" title="Cards">
-                            <svg class="si"><use href="#i-image"/></svg> Cards
+                                onclick="window.fleetExcelSetView('cards')" title="Lista">
+                            <svg class="si"><use href="#i-menu"/></svg>
                         </button>
                         <button class="btn btn-sm ${_viewMode === 'table' ? 'btn-primary' : 'btn-secondary'}"
                                 onclick="window.fleetExcelSetView('table')" title="Tabela">
-                            <svg class="si"><use href="#i-file-text"/></svg> Tabela
+                            <svg class="si"><use href="#i-file-text"/></svg>
                         </button>
                     </div>
-                    <button class="btn btn-secondary btn-sm" onclick="window.fleetColTogglePanel()"
-                            ${!hasHeaders ? 'disabled title="Importe dados primeiro"' : ''}>
-                        <svg class="si"><use href="#i-filter"/></svg> Filtrar
-                    </button>
                     <button class="btn btn-success btn-sm" onclick="window.fleetExcelInsert('${key}')"
                             ${!hasHeaders ? 'disabled title="Importe dados primeiro"' : ''}>
                         <svg class="si"><use href="#i-plus-circle"/></svg> Adicionar
@@ -577,9 +573,19 @@ function renderDataPanel(key, aba) {
             <div class="card-body">
 
                 ${hasHeaders ? `
-                <div class="fleet-cols-panel hidden" id="fleet-cols-panel">
+                <div class="fleet-cols-panel ${_optsOpen ? '' : 'hidden'}" id="fleet-cols-panel">
+                    <div class="op-sort-row">
+                        <select class="form-control filter-select" onchange="window.fleetExcelSort('${key}', this.value)">
+                            <option value="">Ordenar por...</option>
+                            ${sortOptions}
+                        </select>
+                        ${sortActive ? `
+                            <button class="btn btn-primary btn-sm" onclick="window.fleetExcelSortDir('${key}', ${_sortDir === 1 ? -1 : 1})" title="Alternar direção">${sortDirLabel}</button>
+                            <button class="btn btn-secondary btn-sm" onclick="window.fleetExcelClearSort('${key}')" title="Limpar ordenação">✕</button>
+                        ` : ''}
+                    </div>
                     <div class="fleet-cols-header">
-                        <strong>Filtrar colunas visíveis</strong>
+                        <strong>Colunas exibidas na tabela e nos detalhes</strong>
                         <div class="action-buttons">
                             <button class="btn btn-secondary btn-sm" onclick="window.fleetColShowAll('${key}')">Mostrar todas</button>
                             <button class="btn btn-secondary btn-sm" onclick="window.fleetColHideAll('${key}')">Ocultar todas</button>
@@ -596,20 +602,9 @@ function renderDataPanel(key, aba) {
                                value="${escapeHtml(_searchTerm)}"
                                oninput="window.fleetExcelSearch(this.value)">
                     </div>
-                    <select class="form-control filter-select" style="min-width:180px;" onchange="window.fleetExcelSort('${key}', this.value)">
-                        <option value="">Ordenar por...</option>
-                        ${sortOptions}
-                    </select>
-                    ${sortActive ? `
-                        <button class="btn btn-primary btn-sm" onclick="window.fleetExcelSortDir('${key}', ${_sortDir === 1 ? -1 : 1})"
-                                title="Alternar direção">
-                            ${sortDirLabel}
-                        </button>
-                        <button class="btn btn-secondary btn-sm" onclick="window.fleetExcelClearSort('${key}')"
-                                title="Limpar ordenação">
-                            ✕
-                        </button>
-                    ` : ''}
+                    <button class="btn btn-secondary btn-sm" onclick="window.fleetColTogglePanel()" title="Ordenar e escolher colunas">
+                        <svg class="si"><use href="#i-filter"/></svg> Opções
+                    </button>
                 </div>
                 ` : ''}
 
@@ -665,141 +660,51 @@ function renderCardsView(key, aba, headers, pageItems, colsToShow) {
 // ============================================================
 function renderViagensGrid(key, headers, pageItems, colsToShow, cols) {
     return `
-        <div class="viagens-grid">
+        <div class="op-list">
             ${pageItems.map(item => renderViagemCard(key, item.row, item.origIdx, headers, colsToShow, cols)).join('')}
         </div>
     `;
 }
 
 function renderViagemCard(key, row, realIndex, headers, colsToShow, cols) {
-    const origem  = cols.origem  >= 0 ? String(row[cols.origem]  ?? '').trim() : '';
-    const destino = cols.destino >= 0 ? String(row[cols.destino] ?? '').trim() : '';
+    const pick = (i) => (i >= 0 ? String(row[i] ?? '').trim() : '');
+    const origem = pick(cols.origem);
+    const destino = pick(cols.destino);
     const km = computeKm(cols, row);
 
-    const data       = cols.data       >= 0 ? formatFieldValue('date', row[cols.data])            : '';
-    const motorista  = cols.motorista  >= 0 ? String(row[cols.motorista]  ?? '').trim()           : '';
-    const veiculo    = cols.veiculo    >= 0 ? String(row[cols.veiculo]    ?? '').trim()           : '';
-    const finalidade = cols.finalidade >= 0 ? String(row[cols.finalidade] ?? '').trim()           : '';
-    const passageiros= cols.passageiros>= 0 ? String(row[cols.passageiros]?? '').trim()           : '';
-    const setor      = cols.setor      >= 0 ? String(row[cols.setor]      ?? '').trim()           : '';
+    const data = pick(cols.data) ? formatFieldValue('date', row[cols.data]) : '';
+    const titulo = (origem || destino) ? `${origem || '—'} → ${destino || '—'}` : 'Viagem';
+    const sub = [data, pick(cols.veiculo), pick(cols.motorista)].filter(Boolean).join(' · ');
 
-    // ---- Cabeçalho: Origem → Destino ----
-    const rotaHtml = (origem || destino) ? `
-        <div class="viagem-rota">
-            <span class="viagem-origem" title="${escapeHtml(origem)}">${escapeHtml(origem || '—')}</span>
-            <span class="viagem-arrow" aria-hidden="true">→</span>
-            <span class="viagem-destino" title="${escapeHtml(destino)}">${escapeHtml(destino || '—')}</span>
-        </div>
-    ` : `<div class="viagem-rota viagem-rota-empty">Sem origem/destino informados</div>`;
-
-    // ---- Bloco de KM ----
-    let kmBlock = '';
+    let lado = '';
     if (km.total !== null) {
-        const odoHtml = (km.inicial !== null && km.final !== null) ? `
-            <div class="viagem-km-odometro">
-                <span>${formatKmNumber(km.inicial)}</span>
-                <span class="viagem-km-arrow">→</span>
-                <span>${formatKmNumber(km.final)}</span>
-            </div>
-        ` : '';
-        kmBlock = `
-            <div class="viagem-km-block">
-                <div class="viagem-km-total">
-                    <svg class="si"><use href="#i-route"/></svg>
-                    <strong>${formatKm(km.total)}</strong>
-                    <span class="viagem-km-label">percorridos</span>
-                </div>
-                ${odoHtml}
-            </div>
-        `;
+        lado = `<div class="op-item-value">${formatKm(km.total)}</div>`;
     } else if (km.source === 'invalido') {
-        kmBlock = `
-            <div class="viagem-km-block viagem-km-incomplete" title="Odômetro final menor que inicial">
-                <svg class="si"><use href="#i-alert"/></svg>
-                <span>Odômetro inválido (final &lt; inicial)</span>
-            </div>
-        `;
-    } else if (km.inicial !== null || km.final !== null) {
-        kmBlock = `
-            <div class="viagem-km-block viagem-km-incomplete">
-                <svg class="si"><use href="#i-clock"/></svg>
-                <span>Odômetro incompleto</span>
-            </div>
-        `;
+        lado = `<div class="op-item-warn" title="Odômetro final menor que o inicial">Odômetro inválido</div>`;
     }
 
-    // ---- Meta (data, motorista, veículo, passageiros, setor) ----
-    const metaItems = [];
-    if (data)        metaItems.push({ label: '📅', text: data });
-    if (motorista)   metaItems.push({ label: '👤', text: motorista });
-    if (veiculo)     metaItems.push({ label: '🚗', text: veiculo });
-    if (passageiros) metaItems.push({ label: '👥', text: passageiros });
-    if (setor)       metaItems.push({ label: '🏢', text: setor });
-
-    const metaHtml = metaItems.length ? `
-        <div class="viagem-meta">
-            ${metaItems.map(m => `
-                <span class="viagem-meta-item" title="${escapeHtml(m.text)}">
-                    <span class="viagem-meta-emoji">${m.label}</span>
-                    <span class="viagem-meta-text">${escapeHtml(m.text)}</span>
-                </span>
-            `).join('')}
-        </div>
-    ` : '';
-
-    // ---- Finalidade ----
-    const finalidadeHtml = finalidade ? `
-        <div class="viagem-finalidade" title="${escapeHtml(finalidade)}">
-            ${escapeHtml(truncateValue(finalidade, 120))}
-        </div>
-    ` : '';
-
-    // ---- Campos extras (colunas não mapeadas) ----
-    const usedCols = new Set([
-        cols.origem, cols.destino, cols.odometro_inicial, cols.odometro_final,
-        cols.distancia_km, cols.data, cols.motorista, cols.veiculo, cols.finalidade,
-        cols.passageiros, cols.setor
-    ].filter(i => i >= 0));
-
-    const extraCols = colsToShow.filter(i => !usedCols.has(i));
-    const extraHtml = extraCols.length ? `
-        <div class="viagem-extra">
-            ${extraCols.map(i => {
-                const raw = String(row[i] ?? '').trim();
-                if (!raw) return '';
-                const role = detectFieldRole(headers[i], raw);
-                return `
-                    <div class="viagem-extra-item">
-                        <div class="viagem-extra-label">${escapeHtml(headers[i])}</div>
-                        <div class="viagem-extra-value">${escapeHtml(formatFieldValue(role, raw))}</div>
-                    </div>
-                `;
-            }).filter(Boolean).join('')}
-        </div>
-    ` : '';
-
     return `
-        <div class="viagem-card">
-            <div class="viagem-card-header">
-                <div class="viagem-card-header-left">
-                    ${rotaHtml}
-                </div>
-                <div class="viagem-card-actions">
-                    <button class="btn btn-primary btn-sm" title="Ver" onclick="window.fleetExcelView('${key}', ${realIndex})">
-                        <svg class="si"><use href="#i-eye"/></svg>
-                    </button>
-                    <button class="btn btn-warning btn-sm" title="Editar" onclick="window.fleetExcelEdit('${key}', ${realIndex})">
-                        <svg class="si"><use href="#i-edit"/></svg>
-                    </button>
-                    <button class="btn btn-danger btn-sm" title="Excluir" onclick="window.fleetExcelDelete('${key}', ${realIndex})">
-                        <svg class="si"><use href="#i-trash"/></svg>
-                    </button>
-                </div>
+        <div class="op-item" onclick="window.fleetExcelView('${key}', ${realIndex})">
+            <div class="op-item-icon op-icon-viagens"><svg class="si"><use href="#i-route"/></svg></div>
+            <div class="op-item-main">
+                <div class="op-item-title" title="${escapeHtml(titulo)}">${escapeHtml(titulo)}</div>
+                ${sub ? `<div class="op-item-sub">${escapeHtml(sub)}</div>` : ''}
             </div>
-            ${kmBlock}
-            ${metaHtml}
-            ${finalidadeHtml}
-            ${extraHtml}
+            <div class="op-item-side">${lado}</div>
+            ${opActions(key, realIndex)}
+        </div>
+    `;
+}
+
+function opActions(key, realIndex) {
+    return `
+        <div class="op-item-actions" onclick="event.stopPropagation()">
+            <button class="op-btn" title="Editar" onclick="window.fleetExcelEdit('${key}', ${realIndex})">
+                <svg class="si"><use href="#i-edit"/></svg>
+            </button>
+            <button class="op-btn op-btn-danger" title="Excluir" onclick="window.fleetExcelDelete('${key}', ${realIndex})">
+                <svg class="si"><use href="#i-trash"/></svg>
+            </button>
         </div>
     `;
 }
@@ -808,67 +713,47 @@ function renderViagemCard(key, row, realIndex, headers, colsToShow, cols) {
 // CARDS GENÉRICOS (demais abas)
 // ============================================================
 function renderGenericCards(key, headers, pageItems, colsToShow) {
+    const icon = (ABAS[key] && ABAS[key].icon) || 'i-file-text';
+
     return `
-        <div class="fleet-card-grid">
+        <div class="op-list">
             ${pageItems.map((item) => {
                 const row = item.row;
-                const realIndex = item.origIdx;
-                const fields = colsToShow.map(j => ({
-                    idx: j,
-                    header: headers[j],
-                    value: row[j] ?? '',
-                    role: detectFieldRole(headers[j], row[j])
-                }));
+                const fields = colsToShow
+                    .map(j => ({
+                        header: headers[j],
+                        role: detectFieldRole(headers[j], row[j]),
+                        raw: String(row[j] ?? '').trim()
+                    }))
+                    .filter(f => f.raw !== '');
 
-                const primaries = fields.filter(f => f.role === 'primary').slice(0, 2);
-                const metas = fields.filter(f => ['date', 'value'].includes(f.role)).slice(0, 3);
-                const usedIdxs = new Set([...primaries.map(f => f.idx), ...metas.map(f => f.idx)]);
-                const bodyFields = fields.filter(f => !usedIdxs.has(f.idx));
+                const primaries = fields.filter(f => f.role === 'primary');
+                const dates     = fields.filter(f => f.role === 'date');
+                const values    = fields.filter(f => ['value', 'km', 'fuel'].includes(f.role));
+                const others    = fields.filter(f => f.role === 'default');
 
-                const titleText = primaries.length > 0
-                    ? primaries.map(f => formatFieldValue(f.role, f.value)).join(' · ')
-                    : (fields[0] ? formatFieldValue(fields[0].role, fields[0].value) : '—');
+                const titleField = primaries[0] || others[0] || fields[0];
+                const titulo = titleField ? formatFieldValue(titleField.role, titleField.raw) : '—';
+
+                const subParts = [];
+                if (dates[0]) subParts.push(formatFieldValue('date', dates[0].raw));
+                primaries.slice(1, 2).forEach(f => subParts.push(f.raw));
+                others.filter(f => f !== titleField).slice(0, 1).forEach(f => subParts.push(f.raw));
+                const sub = subParts.map(p => truncateValue(p, 40)).join(' · ');
+
+                const destaque = values[0]
+                    ? `<div class="op-item-value">${escapeHtml(formatFieldValue(values[0].role, values[0].raw))}</div>`
+                    : '';
 
                 return `
-                    <div class="fleet-card-item">
-                        <div class="fleet-card-header">
-                            <div class="fleet-card-title" title="${escapeHtml(titleText)}">
-                                ${escapeHtml(truncateValue(titleText, 60))}
-                            </div>
-                            <div class="fleet-card-actions">
-                                <button class="btn btn-primary btn-sm" title="Ver" onclick="window.fleetExcelView('${key}', ${realIndex})">
-                                    <svg class="si"><use href="#i-eye"/></svg>
-                                </button>
-                                <button class="btn btn-warning btn-sm" title="Editar" onclick="window.fleetExcelEdit('${key}', ${realIndex})">
-                                    <svg class="si"><use href="#i-edit"/></svg>
-                                </button>
-                                <button class="btn btn-danger btn-sm" title="Excluir" onclick="window.fleetExcelDelete('${key}', ${realIndex})">
-                                    <svg class="si"><use href="#i-trash"/></svg>
-                                </button>
-                            </div>
+                    <div class="op-item" onclick="window.fleetExcelView('${key}', ${item.origIdx})">
+                        <div class="op-item-icon op-icon-${key}"><svg class="si"><use href="#${icon}"/></svg></div>
+                        <div class="op-item-main">
+                            <div class="op-item-title" title="${escapeHtml(titulo)}">${escapeHtml(truncateValue(titulo, 60))}</div>
+                            ${sub ? `<div class="op-item-sub">${escapeHtml(sub)}</div>` : ''}
                         </div>
-
-                        ${metas.length > 0 ? `
-                            <div class="fleet-card-meta">
-                                ${metas.map(f => `
-                                    <span class="fleet-card-meta-item">
-                                        <span class="fleet-card-meta-label">${escapeHtml(f.header)}:</span>
-                                        <span class="fleet-card-meta-value">${escapeHtml(formatFieldValue(f.role, f.value))}</span>
-                                    </span>
-                                `).join('')}
-                            </div>
-                        ` : ''}
-
-                        ${bodyFields.length > 0 ? `
-                            <div class="fleet-card-body">
-                                ${bodyFields.map(f => `
-                                    <div class="fleet-card-field">
-                                        <div class="fleet-card-field-label">${escapeHtml(f.header)}</div>
-                                        <div class="fleet-card-field-value">${escapeHtml(formatFieldValue(f.role, f.value)) || '—'}</div>
-                                    </div>
-                                `).join('')}
-                            </div>
-                        ` : ''}
+                        <div class="op-item-side">${destaque}</div>
+                        ${opActions(key, item.origIdx)}
                     </div>
                 `;
             }).join('')}
@@ -940,7 +825,8 @@ function focusSearch() {
 }
 
 function toggleColsPanel() {
-    document.getElementById('fleet-cols-panel')?.classList.toggle('hidden');
+    _optsOpen = !_optsOpen;
+    document.getElementById('fleet-cols-panel')?.classList.toggle('hidden', !_optsOpen);
 }
 
 function toggleColumn(abaKey, idx, checked) {
