@@ -170,11 +170,12 @@ export function emptyTrash() {
         return;
     }
 
+    const total = _trash.length;
     _pendingPasswordCallback = async () => {
         try {
             await remove(ref(_db, 'trash'));
-            await addHistory('Lixeira Esvaziada', '-', `${_trash.length} itens removidos`);
-            showNotification('Lixeira', `${_trash.length} item(ns) removidos.`, 'success');
+            await addHistory('Lixeira Esvaziada', '-', `${total} itens removidos`);
+            showNotification('Lixeira', `${total} item(ns) removidos.`, 'success');
         } catch (err) {
             console.error('[Trash]', err);
             showNotification('Erro', 'Não foi possível esvaziar.', 'danger');
