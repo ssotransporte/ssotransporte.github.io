@@ -13,6 +13,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js" defer></script>
     <style>
         .si{width:1em;height:1em;display:inline-block;vertical-align:-.125em;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
         .si-fw{width:1.25em;height:1.25em}
@@ -1279,6 +1280,49 @@
                             </button>
                         </div>
                         <div id="report-results" style="margin-top: 18px;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- APRESENTAÇÃO -->
+            <div class="tab-content" id="admin-apresentacao-tab">
+                <div class="card card-elevated">
+                    <div class="card-header">
+                        <div class="card-header-title"><svg class="si si-fw"><use href="#i-chart-pie"/></svg><h2>Apresentação</h2></div>
+                        <div class="action-buttons">
+                            <button id="pres-refresh" class="btn btn-secondary btn-sm" type="button"><svg class="si"><use href="#i-refresh"/></svg> Atualizar dados</button>
+                            <button id="pres-download" class="btn btn-success btn-sm" type="button"><svg class="si"><use href="#i-download"/></svg> Baixar PowerPoint</button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="pres-config">
+                            <div>
+                                <label class="pres-hint" style="display:block;margin-bottom:6px;">Período dos números</label>
+                                <div class="tabs-inner" id="pres-period-tabs">
+                                    <button type="button" class="tab-inner active" data-period="prev-month">Mês anterior</button>
+                                    <button type="button" class="tab-inner" data-period="this-month">Mês atual</button>
+                                    <button type="button" class="tab-inner" data-period="custom">Personalizado</button>
+                                    <button type="button" class="tab-inner" data-period="all">Todo o período</button>
+                                </div>
+                                <div class="form-row" id="pres-custom-range" style="display:none;margin-top:12px;">
+                                    <div class="form-col"><div class="form-group"><label for="pres-start">De</label><input type="date" id="pres-start" class="form-control"></div></div>
+                                    <div class="form-col"><div class="form-group"><label for="pres-end">Até</label><input type="date" id="pres-end" class="form-control"></div></div>
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-col"><div class="form-group"><label for="pres-title">Título da capa</label><input type="text" id="pres-title" class="form-control" maxlength="90"></div></div>
+                                <div class="form-col"><div class="form-group"><label for="pres-subtitle">Subtítulo</label><input type="text" id="pres-subtitle" class="form-control" maxlength="120"></div></div>
+                            </div>
+                            <div class="form-group">
+                                <label for="pres-text">Texto do slide de apresentação</label>
+                                <textarea id="pres-text" class="form-control pres-text-area" rows="3" maxlength="900"></textarea>
+                            </div>
+                        </div>
+                        <div class="pres-summary-bar">
+                            <span id="pres-count">—</span>
+                            <span class="pres-hint">Desmarque os slides que não quiser no arquivo. Os gráficos saem editáveis no PowerPoint.</span>
+                        </div>
+                        <div class="pres-grid" id="pres-preview"><div class="pres-loading">Abra a guia para carregar os dados…</div></div>
                     </div>
                 </div>
             </div>
