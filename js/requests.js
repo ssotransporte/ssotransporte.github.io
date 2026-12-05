@@ -1,5 +1,8 @@
 // ============================================================
-// SSOT - SOLICITAÇÕES DE TRANSPORTE (v14.2)
+// SSOT - SOLICITAÇÕES DE TRANSPORTE (v14.3)
+// Novidades v14.3:
+//  - Clique em qualquer lugar da linha da solicitação abre a visualização
+//  - Visualização reorganizada em seções compactas (Viagem, Solicitante, Observações)
 // Novidades v14.2:
 //  - Botão "Registro" (mês anterior, personalizado, todo o período)
 //  - Removido o contador ao lado do título "Solicitações"
@@ -680,7 +683,7 @@ export function updateUserTable() {
         }
 
         return `
-            <tr>
+            <tr class="request-row" data-request-id="${escapeHtml(r.id)}" data-admin-view="0" tabindex="0" role="button" aria-label="Abrir solicitação ${escapeHtml(r.numero)}">
                 <td><strong>${escapeHtml(r.numero)}</strong></td>
                 <td>${escapeHtml(r.destino)}</td>
                 <td>${r.saida ? formatDateTime(r.saida) : '—'}</td>
@@ -739,9 +742,9 @@ export function updateAdminTable() {
     }
 
     tbody.innerHTML = pageItems.map(r => {
-        const hl = (_highlightedId && r.id === _highlightedId) ? 'highlight' : '';
+        const hl = (_highlightedId && r.id === _highlightedId) ? ' highlight' : '';
         return `
-            <tr class="${hl}">
+            <tr class="request-row${hl}" data-request-id="${escapeHtml(r.id)}" data-admin-view="1" tabindex="0" role="button" aria-label="Abrir solicitação ${escapeHtml(r.numero)}">
                 <td><strong>${escapeHtml(r.numero)}</strong></td>
                 <td>${escapeHtml(r.solicitante)}</td>
                 <td>${escapeHtml(r.setor || '—')}</td>
@@ -826,9 +829,40 @@ export function updateUserFilter() {
     sel.value = current;
 }
 
+// Clique (ou Enter/Espaço) em qualquer ponto da linha abre a solicitação.
+// Cliques em botões, links e campos continuam funcionando normalmente.
+function bindRequestRowOpen() {
+    ['admin-requests-table', 'user-requests-table'].forEach(tbodyId => {
+        const tbody = document.getElementById(tbodyId);
+        if (!tbody || tbody.dataset.rowOpenBound === '1') return;
+        tbody.dataset.rowOpenBound = '1';
+
+        const open = (row) => {
+            if (!row) return;
+            viewRequest(row.dataset.requestId, row.dataset.adminView === '1');
+        };
+
+        tbody.addEventListener('click', (e) => {
+            if (e.target.closest('button, a, input, select, textarea, label')) return;
+            if (window.getSelection && String(window.getSelection()).length > 0) return;
+            open(e.target.closest('tr.request-row'));
+        });
+
+        tbody.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            if (e.target.closest('button, a, input, select, textarea')) return;
+            const row = e.target.closest('tr.request-row');
+            if (!row) return;
+            e.preventDefault();
+            open(row);
+        });
+    });
+}
+
 export function setupRequestFilters() {
     ensureRegistroUI();
     updateRequestsCount();
+    bindRequestRowOpen();
 
     const us = document.getElementById('user-search');
     if (us) us.addEventListener('input', debounce(updateUserTable, 250));
@@ -855,27 +889,63 @@ export function viewRequest(id, adminView) {
 
     document.getElementById('view-request-title').textContent = `Solicitação ${r.numero}`;
 
+    const item = (label, value, full) =>
+        `<div class="req-item${full ? ' full' : ''}"><span class="req-label">${label}</span><span class="req-value">${value}</span></div>`;
+    const multiline = (v) => escapeHtml(v).replace(/\n/g, '<br>');
+
+    const viagemItems = [
+        item('Destino', `<strong>${escapeHtml(r.destino || '—')}</strong>`),
+        item('Origem', escapeHtml(r.origem || '—')),
+        item('Saída', r.saida ? formatDateTime(r.saida) : '—'),
+        item('Retorno', r.retorno ? formatDateTime(r.retorno) : '—'),
+        item('Passageiros', escapeHtml(String(r.passageiros || '—'))),
+        r.veiculo ? item('Veículo', escapeHtml(getVeiculoText(r.veiculo))) : '',
+        item('Finalidade', escapeHtml(r.finalidade || '—'), true)
+    ].join('');
+
+    const solicitanteItems = [
+        item('Nome', escapeHtml(r.solicitante || '—')),
+        item('E-mail', escapeHtml(r.email || '—')),
+        item('Ramal', escapeHtml(r.ramal || '—')),
+        item('Setor', escapeHtml(r.setor || '—')),
+        r.cargo ? item('Cargo', escapeHtml(r.cargo)) : ''
+    ].join('');
+
+    const obsItems = [
+        r.necessidades ? item('Necessidades', multiline(r.necessidades), true) : '',
+        r.nomesPassageiros ? item('Nomes dos passageiros', multiline(r.nomesPassageiros), true) : '',
+        r.observacoes ? item('Observações', multiline(r.observacoes), true) : '',
+        r.cancellationRequest?.reason ? item('Cancelamento — motivo', multiline(r.cancellationRequest.reason), true) : ''
+    ].join('');
+
     document.getElementById('request-details').innerHTML = `
-        <div class="detail-group"><div class="detail-label">Nº</div><div class="detail-value"><strong>${escapeHtml(r.numero)}</strong></div></div>
-        <div class="detail-group"><div class="detail-label">Status</div><div class="detail-value"><span class="badge ${getStatusBadgeClass(r.status)}">${getStatusText(r.status)}</span></div></div>
-        <div class="detail-group"><div class="detail-label">Prioridade</div><div class="detail-value"><span class="badge ${getPrioridadeBadgeClass(r.prioridade)}">${r.prioridade || 'normal'}</span></div></div>
-        <div class="detail-group"><div class="detail-label">Solicitante</div><div class="detail-value">${escapeHtml(r.solicitante)}</div></div>
-        <div class="detail-group"><div class="detail-label">E-mail</div><div class="detail-value">${escapeHtml(r.email || '—')}</div></div>
-        <div class="detail-group"><div class="detail-label">Ramal</div><div class="detail-value">${escapeHtml(r.ramal || '—')}</div></div>
-        <div class="detail-group"><div class="detail-label">Setor</div><div class="detail-value">${escapeHtml(r.setor || '—')}</div></div>
-        ${r.cargo ? `<div class="detail-group"><div class="detail-label">Cargo</div><div class="detail-value">${escapeHtml(r.cargo)}</div></div>` : ''}
-        <div class="detail-group"><div class="detail-label">Destino</div><div class="detail-value">${escapeHtml(r.destino)}</div></div>
-        <div class="detail-group"><div class="detail-label">Origem</div><div class="detail-value">${escapeHtml(r.origem || '—')}</div></div>
-        <div class="detail-group detail-full"><div class="detail-label">Finalidade</div><div class="detail-value">${escapeHtml(r.finalidade || '—')}</div></div>
-        <div class="detail-group"><div class="detail-label">Saída</div><div class="detail-value">${r.saida ? formatDateTime(r.saida) : '—'}</div></div>
-        <div class="detail-group"><div class="detail-label">Retorno</div><div class="detail-value">${r.retorno ? formatDateTime(r.retorno) : '—'}</div></div>
-        <div class="detail-group"><div class="detail-label">Passageiros</div><div class="detail-value">${escapeHtml(String(r.passageiros || '—'))}</div></div>
-        ${r.veiculo ? `<div class="detail-group"><div class="detail-label">Veículo</div><div class="detail-value">${getVeiculoText(r.veiculo)}</div></div>` : ''}
-        ${r.necessidades ? `<div class="detail-group detail-full"><div class="detail-label">Necessidades</div><div class="detail-value">${escapeHtml(r.necessidades)}</div></div>` : ''}
-        ${r.nomesPassageiros ? `<div class="detail-group detail-full"><div class="detail-label">Passageiros</div><div class="detail-value">${escapeHtml(r.nomesPassageiros).replace(/\n/g, '<br>')}</div></div>` : ''}
-        ${r.observacoes ? `<div class="detail-group detail-full"><div class="detail-label">Observações</div><div class="detail-value">${escapeHtml(r.observacoes).replace(/\n/g, '<br>')}</div></div>` : ''}
-        ${r.cancellationRequest?.reason ? `<div class="detail-group detail-full"><div class="detail-label">Cancelamento — Motivo</div><div class="detail-value">${escapeHtml(r.cancellationRequest.reason)}</div></div>` : ''}
-        <div class="detail-group"><div class="detail-label">Criado em</div><div class="detail-value">${formatDateTime(r.timestamp)}</div></div>
+        <div class="req-summary">
+            <div class="req-summary-main">
+                <span class="req-label">Solicitação</span>
+                <strong class="req-summary-num">${escapeHtml(r.numero)}</strong>
+            </div>
+            <div class="req-summary-badges">
+                <span class="badge ${getStatusBadgeClass(r.status)}">${getStatusText(r.status)}</span>
+                <span class="badge ${getPrioridadeBadgeClass(r.prioridade)}">${escapeHtml(r.prioridade || 'normal')}</span>
+            </div>
+            <div class="req-summary-meta">Criada em ${formatDateTime(r.timestamp)}</div>
+        </div>
+
+        <section class="req-section">
+            <h4 class="req-section-title"><svg class="si"><use href="#i-route"/></svg> Viagem</h4>
+            <div class="req-grid">${viagemItems}</div>
+        </section>
+
+        <section class="req-section">
+            <h4 class="req-section-title"><svg class="si"><use href="#i-user"/></svg> Solicitante</h4>
+            <div class="req-grid">${solicitanteItems}</div>
+        </section>
+
+        ${obsItems ? `
+        <section class="req-section">
+            <h4 class="req-section-title"><svg class="si"><use href="#i-file-text"/></svg> Observações</h4>
+            <div class="req-grid">${obsItems}</div>
+        </section>` : ''}
     `;
 
     const qr = document.getElementById('view-qr-code');

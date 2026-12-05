@@ -41,6 +41,7 @@ import * as Settings from './settings.js';
 import * as Notifications from './notifications.js';
 import * as Profile from './profile.js';
 import * as ScheduleArchive from './schedule-archive.js';
+import * as Apresentacao from './apresentacao.js';
 
 // ============================================================
 // ESTADO GLOBAL
@@ -309,6 +310,7 @@ const ALL_ADMIN_TABS = [
     { id: 'admin-solicitacoes', label: 'Solicitações',  icon: 'i-clipboard',      area: 'solicitacoes' },
     { id: 'admin-agenda',      label: 'Agenda',         icon: 'i-calendar-check', area: 'solicitacoes' },
     { id: 'admin-relatorios',  label: 'Relatórios',     icon: 'i-file-text',      area: 'solicitacoes' },
+    { id: 'admin-apresentacao', label: 'Apresentação',  icon: 'i-chart-pie',      area: 'solicitacoes' },
     { id: 'admin-historico',   label: 'Histórico',      icon: 'i-history',        area: 'solicitacoes' },
     { id: 'admin-lixeira',     label: 'Lixeira',        icon: 'i-trash',          area: 'solicitacoes' },
     { id: 'admin-perfil',      label: 'Perfil',         icon: 'i-user',           area: 'both' },
@@ -710,6 +712,7 @@ async function enterSystem() {
     Signups.setSignupsContext(db, currentUser, isAdmin);
     Notifications.setNotificationsContext(db, currentUser, isAdmin);
     Profile.setProfileContext(db, currentUser, isAdmin);
+    Apresentacao.setApresentacaoContext(db, currentUser);
 
     if (isAdmin) {
         document.getElementById('user-area').classList.add('hidden');
@@ -933,6 +936,7 @@ function renderAdminMenu() {
         { id: 'admin-solicitacoes', icon: 'i-clipboard',     label: 'Solicitações' },
         { id: 'admin-agenda',      icon: 'i-calendar-check', label: 'Agenda' },
         { id: 'admin-relatorios',  icon: 'i-file-text',      label: 'Relatórios' },
+        { id: 'admin-apresentacao', icon: 'i-chart-pie',     label: 'Apresentação' },
         { id: 'admin-historico',   icon: 'i-history',        label: 'Histórico' },
         { id: 'admin-lixeira',     icon: 'i-trash',          label: 'Lixeira' },
         { id: 'admin-perfil',      icon: 'i-user',           label: 'Perfil' },
@@ -970,7 +974,7 @@ function renderAdminMenu() {
 // ============================================================
 export function gotoAdminTab(tabId) {
     if (!tabId) return;
-    const solicitacoesOnly = ['admin-solicitacoes', 'admin-usuarios', 'admin-agenda', 'admin-historico', 'admin-lixeira', 'admin-dashboard', 'admin-relatorios'];
+    const solicitacoesOnly = ['admin-solicitacoes', 'admin-usuarios', 'admin-agenda', 'admin-historico', 'admin-lixeira', 'admin-dashboard', 'admin-relatorios', 'admin-apresentacao'];
     if (_areaMode === 'operacoes' && solicitacoesOnly.includes(tabId)) tabId = 'admin-frota';
     if (_areaMode === 'solicitacoes' && tabId === 'admin-frota') tabId = 'admin-dashboard';
 
@@ -1023,6 +1027,7 @@ export function gotoAdminTab(tabId) {
             Schedule.renderSlotsAdmin();
             updateArchiveBadge();
             break;
+        case 'admin-apresentacao': Apresentacao.initApresentacao(); break;
         case 'admin-historico': History.refreshHistory(); break;
         case 'admin-lixeira': Trash.updateTrashTable(); break;
         case 'admin-usuarios': Users.updateUsersTable(); Signups.subscribeSignups(); break;

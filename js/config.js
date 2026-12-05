@@ -1,5 +1,7 @@
 // ============================================================
-// SSOT - CONFIGURAÇÕES GLOBAIS (v12.1)
+// SSOT - CONFIGURAÇÕES GLOBAIS (v12.2)
+// Novidades v12.2:
+//  - Guia "Apresentação" (títulos, subtítulos e rotas)
 // Novidades v12.1:
 //  - MENU_LAYOUT_KEY / HIDDEN_TABS_KEY / DEFAULT_MENU_LAYOUT
 // ============================================================
@@ -68,6 +70,7 @@ export const TAB_TITLES = {
     'admin-agenda': 'Agenda',
     'admin-frota': 'Frota',
     'admin-relatorios': 'Relatórios',
+    'admin-apresentacao': 'Apresentação',
     'admin-historico': 'Histórico',
     'admin-lixeira': 'Lixeira',
     'admin-perfil': 'Meu Perfil',
@@ -83,6 +86,7 @@ export const TAB_SUBTITLES = {
     'admin-agenda': 'Horários disponíveis',
     'admin-frota': 'Veículos, motoristas e viagens',
     'admin-relatorios': 'Análises e gráficos',
+    'admin-apresentacao': 'Slides com os números do SSOT',
     'admin-historico': 'Registro de ações',
     'admin-lixeira': 'Solicitações excluídas',
     'admin-perfil': 'Suas informações pessoais',
@@ -107,6 +111,7 @@ export const ROUTES = {
     'solicitacoes/usuarios':                { type: 'tab', area: 'solicitacoes', tab: 'admin-usuarios' },
     'solicitacoes/agenda':                  { type: 'tab', area: 'solicitacoes', tab: 'admin-agenda' },
     'solicitacoes/relatorios':              { type: 'tab', area: 'solicitacoes', tab: 'admin-relatorios' },
+    'solicitacoes/apresentacao':            { type: 'tab', area: 'solicitacoes', tab: 'admin-apresentacao' },
     'solicitacoes/historico':               { type: 'tab', area: 'solicitacoes', tab: 'admin-historico' },
     'solicitacoes/lixeira':                 { type: 'tab', area: 'solicitacoes', tab: 'admin-lixeira' },
     'solicitacoes/perfil':                  { type: 'tab', area: 'solicitacoes', tab: 'admin-perfil' },
@@ -131,6 +136,7 @@ export const TAB_TO_ROUTE = {
     'admin-usuarios':     'solicitacoes/usuarios',
     'admin-agenda':       'solicitacoes/agenda',
     'admin-relatorios':   'solicitacoes/relatorios',
+    'admin-apresentacao': 'solicitacoes/apresentacao',
     'admin-historico':    'solicitacoes/historico',
     'admin-lixeira':      'solicitacoes/lixeira',
     'admin-perfil':       'solicitacoes/perfil',
