@@ -395,7 +395,7 @@ export function openUserModal(userUid = null) {
         document.getElementById('user-setor').value = u.setor || '';
         document.getElementById('user-ramal').value = u.ramal || '';
         document.getElementById('user-cargo').value = u.cargo || '';
-        document.getElementById('user-role').value = u.role || 'user';
+        document.getElementById('user-role-select').value = u.role || 'user';
         document.getElementById('user-active').checked = u.active !== false;
 
         if (u.photo && photoPreview) {
@@ -411,7 +411,7 @@ export function openUserModal(userUid = null) {
             const el = document.getElementById(id);
             if (el) el.value = '';
         });
-        document.getElementById('user-role').value = 'user';
+        document.getElementById('user-role-select').value = 'user';
         document.getElementById('user-active').checked = true;
         if (pwdGroup) pwdGroup.classList.remove('hidden');
     }
@@ -467,7 +467,9 @@ export async function saveUser() {
     const ramal = document.getElementById('user-ramal')?.value.trim() || '';
     const cargo = document.getElementById('user-cargo')?.value.trim() || '';
     const password = document.getElementById('user-password')?.value || '';
-    const role = document.getElementById('user-role')?.value || 'user';
+    // perfil sempre gravado em minúsculas e só com valores válidos: 'user' | 'setor' | 'admin'
+    const roleRaw = String(document.getElementById('user-role-select')?.value || 'user').trim().toLowerCase();
+    const role = ['user', 'setor', 'admin'].includes(roleRaw) ? roleRaw : 'user';
     const active = document.getElementById('user-active')?.checked !== false;
 
     if (!name) { await sstAlert('Informe o nome completo.', 'Obrigatório', 'warning'); return; }
@@ -495,9 +497,16 @@ export async function saveUser() {
             else updateData.photo = null;
 
             await update(ref(_db, 'users/' + _editingId), updateData);
+
+            // confere se o perfil realmente ficou gravado no banco
+            const saved = await get(ref(_db, `users/${_editingId}/role`));
+            if (saved.val() !== role) {
+                throw new Error('O perfil não foi gravado no banco. Verifique as regras do Firebase e tente de novo.');
+            }
             await addHistory('Usuário Editado', _editingId,
                 `Nome: ${name} | Perfil: ${role} | Por: ${_currentUser?.name}`);
-            showNotification('Atualizado', `${name} atualizado!`, 'success');
+            const roleNames = { admin: 'Administrador', setor: 'Setor', user: 'Usuário Comum' };
+            showNotification('Atualizado', `${name} atualizado — perfil: ${roleNames[role]}.`, 'success');
         } else {
             if (!isValidPassword(password)) {
                 await sstAlert('A senha deve ter no mínimo 6 caracteres.', 'Senha inválida', 'warning');

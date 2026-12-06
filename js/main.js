@@ -43,6 +43,15 @@ import * as Profile from './profile.js';
 import * as ScheduleArchive from './schedule-archive.js';
 import * as Apresentacao from './apresentacao.js';
 
+// Preferências do site (cores, barra lateral) são opcionais: se o arquivo faltar, o sistema abre igual
+let SitePrefs = {
+    setSitePrefsContext() {}, async subscribeSitePrefs() {}, unsubscribeSitePrefs() {},
+    applyTheme() {}, setupSidebarToggle() {}, renderThemeSettings() {}
+};
+const _sitePrefsReady = import('./site-prefs.js')
+    .then((m) => { SitePrefs = m; })
+    .catch((err) => console.warn('[SSOT] site-prefs.js indisponível:', err));
+
 // ============================================================
 // ESTADO GLOBAL
 // ============================================================
@@ -681,10 +690,33 @@ function showResumeModal(fbUser, data) {
 }
 
 // ============================================================
+// PERFIL ALTERADO POR UM ADMINISTRADOR (ex.: virou Setor)
+// ============================================================
+window.__onRoleChanged = function (newRole) {
+    if (!currentUser || !newRole || currentUser.role === newRole) return;
+    const wasAdmin = ADMIN_ROLES.includes(currentUser.role);
+    const nowAdmin = ADMIN_ROLES.includes(newRole);
+    currentUser.role = newRole;
+
+    const label = ROLE_LABELS[newRole] || 'Usuário';
+    const el = document.getElementById('user-role');
+    if (el) el.textContent = label;
+
+    if (wasAdmin !== nowAdmin) {
+        showNotification('Perfil alterado', `Seu perfil agora é ${label}. Saia e entre novamente para liberar as novas áreas.`, 'warning', 10000);
+    } else {
+        showNotification('Perfil alterado', `Seu perfil agora é ${label}.`, 'info', 6000);
+    }
+};
+
+// ============================================================
 // ENTER SYSTEM
 // ============================================================
 async function enterSystem() {
     _enterSystemDone = true;
+    await _sitePrefsReady;
+    SitePrefs.setSitePrefsContext(db, currentUser, isAdmin);
+    try { await SitePrefs.subscribeSitePrefs(); } catch (e) { console.warn('[SSOT] preferências:', e); }
     document.getElementById('current-user').textContent = currentUser.name;
     document.getElementById('user-role').textContent = ROLE_LABELS[currentUser.role] || 'Usuário';
     const avatarEl = document.getElementById('user-avatar');
@@ -698,6 +730,7 @@ async function enterSystem() {
     sessionStorage.setItem(SESSION_ACTIVE_KEY, currentUser.uid);
 
     applyMenuLayout(getMenuLayout());
+    SitePrefs.setupSidebarToggle();
 
     Users.setUsersContext(db, currentUser);
     Requests.setRequestsContext(db, currentUser);
@@ -847,7 +880,7 @@ function renderOperacoesMenu() {
 
     menu.innerHTML = visible.map(t => {
         const attr = t.isTab ? `data-tab="${t.id}"` : `data-fleet-tab="${t.id}"`;
-        return `<li><a href="#" ${attr}><svg class="si si-fw"><use href="#${t.icon}"/></svg> ${t.label}</a></li>`;
+        return `<li><a href="#" ${attr} title="${t.label}"><svg class="si si-fw"><use href="#${t.icon}"/></svg><span class="menu-label">${t.label}</span></a></li>`;
     }).join('');
 
     menu.querySelectorAll('[data-fleet-tab]').forEach(a => {
@@ -945,7 +978,7 @@ function renderAdminMenu() {
     const visible = defs.filter(t => !isTabHidden(t.id));
 
     menu.innerHTML = visible.map(t =>
-        `<li><a href="#" data-tab="${t.id}"><svg class="si si-fw"><use href="#${t.icon}"/></svg> ${t.label}</a></li>`
+        `<li><a href="#" data-tab="${t.id}" title="${t.label}"><svg class="si si-fw"><use href="#${t.icon}"/></svg><span class="menu-label">${t.label}</span></a></li>`
     ).join('');
 
     menu.querySelectorAll('a').forEach(a => {
@@ -1038,6 +1071,7 @@ export function gotoAdminTab(tabId) {
             const sel = document.getElementById('menu-layout-selector');
             if (sel) sel.value = getMenuLayout();
             renderTabsVisibilityUI();
+            try { SitePrefs.renderThemeSettings(); } catch (e) { console.error('[SSOT] cores:', e); }
             break;
         case 'admin-frota':
             try { FleetExcel.initFleetExcel(); } catch (e) { console.error('[SSOT] Frota Excel:', e); }
@@ -1096,6 +1130,9 @@ async function doLogout(reason = 'manual') {
     _routerActive = false;
     Session.stopSessionWatch();
     deactivateSubscribers();
+    SitePrefs.unsubscribeSitePrefs();
+    SitePrefs.applyTheme({ palette: 'azul', animations: true });
+    document.body.classList.remove('menu-collapsed');
     sessionStorage.removeItem(SESSION_ACTIVE_KEY);
     currentUser = null; isAdmin = false; isResuming = false;
     _loginInProgress = false; _enterSystemDone = false;

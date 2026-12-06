@@ -2,10 +2,12 @@
 // SSOT - APRESENTAÇÃO (v1.0)
 // Gera uma apresentação de slides (.pptx) com os números do SSOT:
 //   capa · texto · total de solicitações · solicitações por mês/semana ·
-//   atendidas × recusadas · destinos · setores · km por veículo · encerramento
+//   atendidas × recusadas · destinos · setores · RESUMO DA FROTA · km por veículo ·
+//   rotas · abastecimentos · custos · ranking de veículos · encerramento
 //
 // - Dados de solicitações: Requests.getRequests() (tempo real)
-// - Dados de km: nó "fleet/percursos" do Firebase (planilha da Frota)
+// - Dados da Frota: nó "fleet" do Firebase (Percursos, Abastecimentos,
+//   Serviços, Despesas e Veículos)
 // - Pré-visualização em HTML + exportação nativa com PptxGenJS
 //   (gráficos editáveis dentro do PowerPoint)
 // ============================================================
@@ -46,8 +48,14 @@ const VIAGEM_ALIASES = {
     odometro_final:   ['odometro_final', 'km_final', 'km_chegada', 'km_retorno', 'odometro_chegada', 'km_fim', 'km_termino', 'odometro_fim', 'km_fin', 'km_final_chegada'],
     distancia_km:     ['distancia', 'distancia_km', 'km_percorridos', 'km', 'kms', 'distancia_percorrida', 'km_percorrido'],
     data:             ['data', 'data_viagem', 'data_saida', 'data_de_saida', 'dt', 'data_partida', 'data_do_percurso', 'data_ini'],
-    veiculo:          ['veiculo', 'placa', 'viatura', 'carro', 'veiculo_placa', 'frota']
+    veiculo:          ['veiculo', 'placa', 'viatura', 'carro', 'veiculo_placa', 'frota'],
+    destino:          ['destino', 'destino_viagem', 'para', 'chegada', 'local_chegada', 'local_destino', 'ponto_de_chegada']
 };
+
+const VEH_NAME_COLS = ['nome', 'apelido', 'modelo', 'veiculo', 'descricao', 'marca_modelo', 'modelo_veiculo'];
+const DATE_COLS = ['data', 'data_hora', 'date', 'dia', 'data_abastecimento', 'data_servico', 'data_viagem', 'data_saida'];
+const MONEY_COLS = ['valor_total', 'valor', 'total', 'custo', 'preco'];
+const LITERS_COLS = ['litros', 'litro', 'qtd_litros', 'quantidade_litros'];
 
 // ============================================================
 // ESTADO
@@ -77,6 +85,17 @@ const nf = (n, digits = 0) =>
         : '—';
 
 const pct = (n) => (n == null ? '—' : `${Math.round(n * 100)}%`);
+
+const brl = (n) => (typeof n === 'number' && !isNaN(n))
+    ? n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+    : '—';
+
+function brlCompact(n) {
+    if (typeof n !== 'number' || isNaN(n)) return '—';
+    if (n >= 1e6) return `R$ ${nf(n / 1e6, 1)} mi`;
+    if (n >= 1e4) return `R$ ${nf(n / 1e3, 1)} mil`;
+    return brl(n);
+}
 
 function capitalize(s) {
     s = String(s || '');
@@ -285,6 +304,77 @@ function computeRequestStats(range) {
 }
 
 // ============================================================
+// ESTATÍSTICAS — DADOS DA FROTA
+// ============================================================
+// Procura a coluna: nome exato (na ordem dada) e, se não achar, "contém"
+function colBy(headers, names, loose = true) {
+    const keys = (headers || []).map(normalizeKey);
+    for (const n of names) { const i = keys.indexOf(n); if (i >= 0) return i; }
+    if (loose) for (const n of names) { const i = keys.findIndex(k => k.includes(n)); if (i >= 0) return i; }
+    return -1;
+}
+
+// Junta "placa" e "nome" do cadastro para o mesmo veículo ter o mesmo nome em todos os slides
+function makeVehicleResolver() {
+    const sh = _fleet?.veiculos;
+    const list = [];
+    if (sh && sh.rows.length) {
+        const h = sh.headers;
+        const iPlaca = colBy(h, ['placa'], false);
+        const iNome = colBy(h, VEH_NAME_COLS, false);
+        sh.rows.forEach(r => {
+            const placa = iPlaca >= 0 ? String(r[iPlaca] ?? '').trim() : '';
+            const nome = iNome >= 0 ? String(r[iNome] ?? '').trim() : '';
+            const label = [nome, placa].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ');
+            if (!label) return;
+            const keys = [groupKey(placa).replace(/[^a-z0-9]/g, ''), groupKey(nome).replace(/[^a-z0-9]/g, '')].filter(Boolean);
+            list.push({ label, keys: keys.length ? keys : [groupKey(label).replace(/[^a-z0-9]/g, '')] });
+        });
+    }
+    return (raw) => {
+        const t = String(raw == null ? '' : raw).trim().replace(/\s+/g, ' ');
+        if (!t) return 'Sem veículo';
+        const n = groupKey(t).replace(/[^a-z0-9]/g, '');
+        const o = list.find(x => x.keys.some(k => k && (n === k || (k.length >= 5 && n.includes(k)))));
+        return o ? o.label : t;
+    };
+}
+
+// Soma uma planilha (valor, litros) por veículo, respeitando o período
+function aggregateSheet(sheet, range, resolve) {
+    const out = { count: 0, total: 0, liters: 0, byVeh: new Map() };
+    if (!sheet || !sheet.rows.length) return out;
+
+    const h = sheet.headers;
+    const iVal = colBy(h, MONEY_COLS, true);
+    const iLit = colBy(h, LITERS_COLS, true);
+    const iVeh = colBy(h, VIAGEM_ALIASES.veiculo, false);
+    const iDate = colBy(h, DATE_COLS, true);
+    const filtering = !!(range.start || range.end);
+
+    sheet.rows.forEach(row => {
+        if (filtering) {
+            const d = iDate >= 0 ? looseDate(row[iDate]) : null;
+            if (!inRange(d, range)) return;
+        }
+        const val = iVal >= 0 ? parseNumeric(row[iVal]) : null;
+        const lit = iLit >= 0 ? parseNumeric(row[iLit]) : null;
+        out.count++;
+        if (val !== null) out.total += val;
+        if (lit !== null) out.liters += lit;
+
+        const label = resolve(iVeh >= 0 ? row[iVeh] : '');
+        const key = groupKey(label);
+        const cur = out.byVeh.get(key) || { label, total: 0, liters: 0, count: 0 };
+        if (val !== null) cur.total += val;
+        if (lit !== null) cur.liters += lit;
+        cur.count++;
+        out.byVeh.set(key, cur);
+    });
+    return out;
+}
+
+// ============================================================
 // ESTATÍSTICAS — KM POR VEÍCULO (planilha Percursos)
 // ============================================================
 function findCol(headers, aliases) {
@@ -319,6 +409,7 @@ function computeKmStats(range) {
 
     const filtering = !!(range.start || range.end);
     const byVeh = new Map();
+    const resolve = makeVehicleResolver();
     let totalKm = 0, trips = 0;
 
     sheet.rows.forEach(row => {
@@ -338,7 +429,7 @@ function computeKmStats(range) {
         }
         if (km === null) return;
 
-        const veh = String(row[cols.veic] == null ? '' : row[cols.veic]).trim().replace(/\s+/g, ' ') || 'Sem veículo';
+        const veh = resolve(row[cols.veic]);
         const key = groupKey(veh);
         const cur = byVeh.get(key) || { label: veh, km: 0, trips: 0 };
         cur.km += km;
@@ -350,13 +441,94 @@ function computeKmStats(range) {
 
     const vehicles = Array.from(byVeh.values())
         .sort((a, b) => b.km - a.km)
-        .map(v => ({ label: truncate(v.label, 24), km: Math.round(v.km * 10) / 10, trips: v.trips }));
+        .map(v => ({ label: truncate(v.label, 28), km: Math.round(v.km * 10) / 10, trips: v.trips }));
 
     return {
         available: true,
         totalKm: Math.round(totalKm * 10) / 10,
         trips,
         vehicles
+    };
+}
+
+function computeFleetStats(range, km) {
+    if (_fleetError || !_fleet) return { available: false, reason: _fleetError || 'Sem dados da Frota.' };
+
+    const resolve = makeVehicleResolver();
+    const abast = aggregateSheet(_fleet.abastecimentos, range, resolve);
+    const serv = aggregateSheet(_fleet.servicos, range, resolve);
+    const desp = aggregateSheet(_fleet.despesas, range, resolve);
+    const veiculos = _fleet.veiculos.rows.length;
+
+    // rotas mais frequentes (destino dos percursos no período)
+    const sh = _fleet.percursos;
+    let destinos = [];
+    if (sh.rows.length) {
+        const iDest = colBy(sh.headers, VIAGEM_ALIASES.destino, false);
+        const iDate = colBy(sh.headers, VIAGEM_ALIASES.data, false);
+        const filtering = !!(range.start || range.end);
+        if (iDest >= 0) {
+            const rows = sh.rows
+                .filter(r => !filtering || inRange(iDate >= 0 ? looseDate(r[iDate]) : null, range))
+                .map(r => ({ destino: r[iDest] }));
+            destinos = topList(rows, r => r.destino, 6);
+        }
+    }
+
+    const combustivel = abast.total, servicos = serv.total, despesas = desp.total;
+    const custoTotal = combustivel + servicos + despesas;
+
+    // ranking por veículo: km + litros + custos
+    const rank = new Map();
+    const touch = (label) => {
+        const key = groupKey(label);
+        if (!rank.has(key)) rank.set(key, { label, km: 0, trips: 0, liters: 0, cost: 0 });
+        return rank.get(key);
+    };
+    if (km.available) km.vehicles.forEach(v => { const r = touch(v.label); r.km += v.km; r.trips += v.trips; });
+    [abast, serv, desp].forEach((agg, idx) => {
+        agg.byVeh.forEach(v => {
+            const r = touch(v.label);
+            r.cost += v.total;
+            if (idx === 0) r.liters += v.liters;
+        });
+    });
+    const ranking = Array.from(rank.values())
+        .map(r => ({
+            label: truncate(r.label, 30),
+            km: Math.round(r.km * 10) / 10,
+            trips: r.trips,
+            liters: Math.round(r.liters * 10) / 10,
+            cost: Math.round(r.cost * 100) / 100,
+            costPerKm: r.km > 0 && r.cost > 0 ? r.cost / r.km : null,
+            kmPerLiter: r.km > 0 && r.liters > 0 ? r.km / r.liters : null
+        }))
+        .filter(r => r.km > 0 || r.cost > 0)
+        .sort((a, b) => (b.km - a.km) || (b.cost - a.cost))
+        .slice(0, 8);
+
+    const abastPorVeiculo = Array.from(abast.byVeh.values())
+        .filter(v => v.total > 0)
+        .sort((a, b) => b.total - a.total)
+        .slice(0, 8)
+        .map(v => ({ label: truncate(v.label, 28), total: Math.round(v.total * 100) / 100, liters: v.liters }));
+
+    const any = veiculos > 0 || abast.count > 0 || serv.count > 0 || desp.count > 0 || (km.available && km.trips > 0);
+
+    return {
+        available: any,
+        reason: any ? '' : 'Nenhum dado da Frota no período.',
+        veiculos,
+        abast: {
+            count: abast.count, liters: abast.liters, total: abast.total,
+            pricePerLiter: abast.liters > 0 && abast.total > 0 ? abast.total / abast.liters : null,
+            porVeiculo: abastPorVeiculo
+        },
+        servicos: { count: serv.count, total: serv.total },
+        despesas: { count: desp.count, total: desp.total },
+        custos: { combustivel, servicos, despesas, total: custoTotal },
+        destinos,
+        ranking
     };
 }
 
@@ -376,10 +548,11 @@ function buildSlides() {
     const range = getRange();
     const stats = computeRequestStats(range);
     const km = computeKmStats(range);
+    const fleet = computeFleetStats(range, km);
     const texts = readTexts();
 
     _ctx = {
-        range, stats, km, texts,
+        range, stats, km, fleet, texts,
         generatedAt: new Date(),
         author: _currentUser?.name || 'SSOT'
     };
@@ -395,7 +568,12 @@ function buildSlides() {
         { id: 'status', label: 'Atendidas × recusadas', type: 'status', empty: noData },
         { id: 'destinos', label: 'Principais destinos', type: 'top', key: 'destinos', empty: !stats.destinos.length },
         { id: 'setores', label: 'Principais setores', type: 'top', key: 'setores', empty: !stats.setores.length },
+        { id: 'frota', label: 'Resumo da frota', type: 'frota', empty: !fleet.available },
         { id: 'km', label: 'Km por veículo', type: 'km', empty: !km.available || !km.vehicles.length },
+        { id: 'rotas', label: 'Destinos dos percursos', type: 'rotas', empty: !fleet.destinos?.length },
+        { id: 'abastecimento', label: 'Abastecimentos', type: 'abast', empty: !fleet.available || fleet.abast.count === 0 },
+        { id: 'custos', label: 'Custos da frota', type: 'custos', empty: !fleet.available || fleet.custos.total <= 0 },
+        { id: 'ranking', label: 'Ranking de veículos', type: 'ranking', empty: !fleet.available || !fleet.ranking.length },
         { id: 'fim', label: 'Encerramento', type: 'end' }
     ];
 }
@@ -422,7 +600,7 @@ function barsHtml(items, valueKey, unit) {
         <div class="pres-bar-row">
             <span class="pres-bar-label">${escapeHtml(it.label)}</span>
             <span class="pres-bar-track"><span class="pres-bar-fill" style="width:${Math.max(3, (it[valueKey] / max) * 100)}%;background:#${BAR_PALETTE[i % BAR_PALETTE.length]};"></span></span>
-            <span class="pres-bar-value">${nf(it[valueKey], unit === 'km' ? 1 : 0)}${unit === 'km' ? ' km' : ''}</span>
+            <span class="pres-bar-value">${unit === 'km' ? nf(it[valueKey], 1) + ' km' : unit === 'brl' ? brlCompact(it[valueKey]) : nf(it[valueKey], 0)}</span>
         </div>`).join('')}</div>`;
 }
 
@@ -431,7 +609,9 @@ function emptyHtml(msg) {
 }
 
 function previewSlideHtml(s) {
-    const { stats, km, texts, range, generatedAt } = _ctx;
+    const { stats, km, fleet, texts, range, generatedAt } = _ctx;
+    const shell = (title, body) => `<div class="pres-slide"><div class="pres-head">${escapeHtml(title)}</div>${body}</div>`;
+    const noData = (title, msg) => shell(title, `<div class="pres-body">${emptyHtml(msg)}</div>`);
 
     switch (s.type) {
         case 'cover':
@@ -509,6 +689,70 @@ function previewSlideHtml(s) {
                     <div class="pres-km-chart">${barsHtml(km.vehicles.slice(0, 8), 'km', 'km')}</div>
                 </div>
             </div>`;
+
+        case 'frota': {
+            if (s.empty) return noData('Resumo da frota', fleet.reason || 'Sem dados da Frota.');
+            const kmTotal = km.available ? km.totalKm : 0;
+            const cards = [
+                { v: nf(fleet.veiculos), l: 'Veículos cadastrados', c: COLOR.blue },
+                { v: nf(km.available ? km.trips : 0), l: 'Percursos', c: COLOR.teal },
+                { v: kmTotal > 0 ? nf(kmTotal, 1) : '—', l: 'Km rodados', c: COLOR.navy },
+                { v: nf(fleet.abast.liters, 1), l: 'Litros abastecidos', c: COLOR.amber },
+                { v: brlCompact(fleet.custos.total), l: 'Custo total', c: COLOR.red },
+                { v: kmTotal > 0 && fleet.custos.total > 0 ? brl(fleet.custos.total / kmTotal) : '—', l: 'Custo por km', c: COLOR.green }
+            ];
+            return shell('Resumo da frota', `<div class="pres-body"><div class="pres-kpis pres-kpis--3">${cards.map(c =>
+                `<div class="pres-kpi"><b style="color:#${c.c}">${escapeHtml(c.v)}</b><span>${c.l}</span></div>`).join('')}</div></div>`);
+        }
+
+        case 'rotas':
+            if (s.empty) return noData('Destinos dos percursos', 'Nenhum percurso com destino no período.');
+            return shell('Destinos mais frequentes', `<div class="pres-body">${barsHtml(fleet.destinos, 'value')}</div>`);
+
+        case 'abast': {
+            if (s.empty) return noData('Abastecimentos', 'Nenhum abastecimento no período.');
+            const a = fleet.abast;
+            return shell('Abastecimentos', `<div class="pres-body pres-km">
+                <div class="pres-km-side">
+                    <div class="pres-total-num">${brlCompact(a.total)}</div>
+                    <div class="pres-total-label">${nf(a.liters, 1)} litros · ${nf(a.count)} abastecimentos${a.pricePerLiter ? `<br>média ${brl(a.pricePerLiter)} por litro` : ''}</div>
+                </div>
+                <div class="pres-km-chart">${a.porVeiculo.length ? barsHtml(a.porVeiculo.slice(0, 8), 'total', 'brl') : emptyHtml('Sem valores por veículo.')}</div>
+            </div>`);
+        }
+
+        case 'custos': {
+            if (s.empty) return noData('Custos da frota', 'Nenhum custo registrado no período.');
+            const c = fleet.custos;
+            const rows = [
+                { label: 'Combustível', value: c.combustivel, color: '#' + COLOR.amber },
+                { label: 'Serviços', value: c.servicos, color: '#' + COLOR.blue },
+                { label: 'Despesas', value: c.despesas, color: '#' + COLOR.purple }
+            ];
+            let acc = 0;
+            const stops = rows.map(r => {
+                const from = acc;
+                acc += (r.value / c.total) * 100;
+                return `${r.color} ${from}% ${acc}%`;
+            }).join(', ');
+            return shell('Custos da frota', `<div class="pres-body pres-status">
+                <div class="pres-donut" style="background:conic-gradient(${stops});"><span>${brlCompact(c.total)}</span></div>
+                <ul class="pres-legend">
+                    ${rows.map(r => `<li><i style="background:${r.color}"></i>${r.label}: <b>${brl(r.value)}</b></li>`).join('')}
+                    <li class="pres-legend-note">Total no período: ${brl(c.total)}</li>
+                </ul>
+            </div>`);
+        }
+
+        case 'ranking': {
+            if (s.empty) return noData('Ranking de veículos', 'Sem dados de veículos no período.');
+            const rowsHtml = fleet.ranking.slice(0, 6).map(r => `<tr>
+                <td>${escapeHtml(r.label)}</td><td>${nf(r.km, 1)}</td><td>${nf(r.trips)}</td><td>${nf(r.liters, 1)}</td>
+                <td>${brlCompact(r.cost)}</td><td>${r.costPerKm ? brl(r.costPerKm) : '—'}</td><td>${r.kmPerLiter ? nf(r.kmPerLiter, 1) : '—'}</td></tr>`).join('');
+            return shell('Ranking de veículos', `<div class="pres-body"><table class="pres-table">
+                <thead><tr><th>Veículo</th><th>Km</th><th>Perc.</th><th>Litros</th><th>Custo</th><th>R$/km</th><th>Km/L</th></tr></thead>
+                <tbody>${rowsHtml}</tbody></table></div>`);
+        }
 
         case 'end':
             return `<div class="pres-slide pres-slide--dark pres-slide--center">
@@ -598,7 +842,7 @@ function pptxBarChart(pptx, slide, labels, values, opts = {}) {
 }
 
 function addPptxSlide(pptx, s) {
-    const { stats, km, texts, range, generatedAt } = _ctx;
+    const { stats, km, fleet, texts, range, generatedAt } = _ctx;
     const slide = pptx.addSlide();
 
     switch (s.type) {
@@ -700,6 +944,101 @@ function addPptxSlide(pptx, s) {
             break;
         }
 
+        case 'frota': {
+            pptxHeader(pptx, slide, 'Resumo da frota');
+            if (s.empty) { pptxNoData(slide, fleet.reason || 'Sem dados da Frota.'); break; }
+            const kmTotal = km.available ? km.totalKm : 0;
+            const cards = [
+                { v: nf(fleet.veiculos), l: 'Veículos cadastrados', c: COLOR.blue },
+                { v: nf(km.available ? km.trips : 0), l: 'Percursos', c: COLOR.teal },
+                { v: kmTotal > 0 ? nf(kmTotal, 1) : '—', l: 'Km rodados', c: COLOR.navy },
+                { v: nf(fleet.abast.liters, 1), l: 'Litros abastecidos', c: COLOR.amber },
+                { v: brlCompact(fleet.custos.total), l: 'Custo total', c: COLOR.red },
+                { v: kmTotal > 0 && fleet.custos.total > 0 ? brl(fleet.custos.total / kmTotal) : '—', l: 'Custo por km', c: COLOR.green }
+            ];
+            cards.forEach((c, i) => {
+                const col = i % 3, row = Math.floor(i / 3);
+                const x = 0.7 + col * 4.1, y = 1.7 + row * 2.6;
+                slide.addShape(pptx.shapes.ROUNDED_RECTANGLE, { x, y, w: 3.85, h: 2.3, rectRadius: 0.12, fill: { color: COLOR.white }, line: { color: COLOR.line, width: 1 } });
+                slide.addShape(pptx.shapes.RECTANGLE, { x, y: y + 0.3, w: 0.08, h: 1.7, fill: { color: c.c }, line: { color: c.c } });
+                slide.addText(c.v, { x: x + 0.25, y: y + 0.25, w: 3.45, h: 1.2, fontFace: 'Calibri', fontSize: 38, bold: true, color: c.c, valign: 'middle', fit: 'shrink' });
+                slide.addText(c.l, { x: x + 0.25, y: y + 1.45, w: 3.45, h: 0.6, fontFace: 'Calibri', fontSize: 16, color: COLOR.text, valign: 'middle' });
+            });
+            break;
+        }
+
+        case 'rotas': {
+            pptxHeader(pptx, slide, 'Destinos mais frequentes');
+            if (s.empty) { pptxNoData(slide, 'Nenhum percurso com destino no período.'); break; }
+            pptxBarChart(pptx, slide, fleet.destinos.map(d => d.label), fleet.destinos.map(d => d.value), { name: 'Percursos' });
+            break;
+        }
+
+        case 'abast': {
+            pptxHeader(pptx, slide, 'Abastecimentos');
+            if (s.empty) { pptxNoData(slide, 'Nenhum abastecimento no período.'); break; }
+            const a = fleet.abast;
+            slide.addText(brlCompact(a.total), { x: 0.5, y: 1.9, w: 4.4, h: 1.6, fontFace: 'Calibri', fontSize: 54, bold: true, color: COLOR.navy, align: 'center', valign: 'middle', fit: 'shrink' });
+            slide.addText(`${nf(a.liters, 1)} litros · ${nf(a.count)} abastecimentos` + (a.pricePerLiter ? `\nmédia ${brl(a.pricePerLiter)} por litro` : ''),
+                { x: 0.5, y: 3.5, w: 4.4, h: 1.3, fontFace: 'Calibri', fontSize: 16, color: COLOR.muted, align: 'center', valign: 'top' });
+            if (a.porVeiculo.length) {
+                pptxBarChart(pptx, slide, a.porVeiculo.map(v => v.label), a.porVeiculo.map(v => v.total),
+                    { x: 5.1, y: 1.4, w: 7.7, h: 5.4, name: 'Gasto (R$)', format: '"R$" #,##0' });
+            }
+            break;
+        }
+
+        case 'custos': {
+            pptxHeader(pptx, slide, 'Custos da frota');
+            if (s.empty) { pptxNoData(slide, 'Nenhum custo registrado no período.'); break; }
+            const c = fleet.custos;
+            const rows = [
+                { label: 'Combustível', value: c.combustivel, color: COLOR.amber },
+                { label: 'Serviços', value: c.servicos, color: COLOR.blue },
+                { label: 'Despesas', value: c.despesas, color: COLOR.purple }
+            ];
+            const shown = rows.filter(r => r.value > 0);
+            slide.addChart(pptx.charts.DOUGHNUT, [{ name: 'Custos', labels: shown.map(r => r.label), values: shown.map(r => Math.round(r.value * 100) / 100) }], {
+                x: 0.6, y: 1.4, w: 6.2, h: 5.3, holeSize: 58,
+                chartColors: shown.map(r => r.color),
+                showLegend: false, showTitle: false, showPercent: true, showValue: false, showLabel: false,
+                dataLabelColor: COLOR.white, dataLabelFontSize: 16, dataLabelFontBold: true
+            });
+            rows.forEach((r, i) => {
+                const y = 1.9 + i * 0.95;
+                slide.addShape(pptx.shapes.RECTANGLE, { x: 7.4, y: y + 0.12, w: 0.35, h: 0.35, fill: { color: r.color }, line: { color: r.color } });
+                slide.addText(r.label, { x: 7.9, y, w: 2.6, h: 0.6, fontFace: 'Calibri', fontSize: 20, color: COLOR.text, valign: 'middle' });
+                slide.addText(brl(r.value), { x: 10.3, y, w: 2.5, h: 0.6, fontFace: 'Calibri', fontSize: 20, bold: true, color: r.color, align: 'right', valign: 'middle' });
+            });
+            slide.addText(`Total: ${brl(c.total)}`, { x: 7.4, y: 5.4, w: 5.4, h: 0.6, fontFace: 'Calibri', fontSize: 22, bold: true, color: COLOR.navy });
+            break;
+        }
+
+        case 'ranking': {
+            pptxHeader(pptx, slide, 'Ranking de veículos');
+            if (s.empty) { pptxNoData(slide, 'Sem dados de veículos no período.'); break; }
+            const head = ['Veículo', 'Km', 'Percursos', 'Litros', 'Custo', 'R$/km', 'Km/L'].map((t, i) => ({
+                text: t,
+                options: { bold: true, color: COLOR.white, fill: { color: COLOR.navy }, align: i === 0 ? 'left' : 'right' }
+            }));
+            const body = fleet.ranking.map((r, idx) => {
+                const fill = { color: idx % 2 ? 'EEF2F6' : COLOR.white };
+                const cell = (text, i) => ({ text, options: { fill, color: COLOR.text, align: i === 0 ? 'left' : 'right' } });
+                return [
+                    r.label, nf(r.km, 1), nf(r.trips), nf(r.liters, 1), brl(r.cost),
+                    r.costPerKm ? brl(r.costPerKm) : '—', r.kmPerLiter ? nf(r.kmPerLiter, 1) : '—'
+                ].map(cell);
+            });
+            slide.addTable([head, ...body], {
+                x: 0.6, y: 1.5, w: 12.1, colW: [3.7, 1.4, 1.4, 1.3, 1.8, 1.4, 1.1],
+                rowH: 0.5, fontFace: 'Calibri', fontSize: 14, valign: 'middle',
+                border: { type: 'solid', pt: 0.75, color: COLOR.line }
+            });
+            slide.addText('R$/km = custo total (combustível + serviços + despesas) ÷ km rodados · Km/L = km ÷ litros abastecidos',
+                { x: 0.6, y: 6.55, w: 12.1, h: 0.35, fontFace: 'Calibri', fontSize: 11, color: COLOR.muted });
+            break;
+        }
+
         case 'end': {
             slide.background = { color: COLOR.navy };
             slide.addText('Obrigado', { x: 0.8, y: 2.6, w: 11.7, h: 1.4, fontFace: 'Calibri', fontSize: 54, bold: true, color: COLOR.white, align: 'center', valign: 'middle' });
@@ -763,12 +1102,16 @@ async function loadFleet(force = false) {
     try {
         const snap = await get(ref(_db, 'fleet'));
         const val = snap.val() || {};
-        const sheet = val.percursos || {};
+        const read = (key) => {
+            const sheet = val[key] || {};
+            return { headers: toArray(sheet.headers), rows: toArray(sheet.rows).map(r => toArray(r)) };
+        };
         _fleet = {
-            percursos: {
-                headers: toArray(sheet.headers),
-                rows: toArray(sheet.rows).map(r => toArray(r))
-            }
+            percursos: read('percursos'),
+            abastecimentos: read('abastecimentos'),
+            servicos: read('servicos'),
+            despesas: read('despesas'),
+            veiculos: read('veiculos')
         };
         _fleetError = '';
         _fleetLoadedAt = Date.now();

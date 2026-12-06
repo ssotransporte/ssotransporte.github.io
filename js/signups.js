@@ -119,11 +119,17 @@ export async function approveSignup(signupId) {
         return;
     }
 
+    // perfil escolhido na linha da tabela (padrão: Usuário)
+    const roleRaw = String(document.getElementById('signup-role-' + signupId)?.value || 'user').toLowerCase();
+    const role = ['user', 'setor', 'admin'].includes(roleRaw) ? roleRaw : 'user';
+    const roleNames = { user: 'Usuário Comum', setor: 'Setor', admin: 'Administrador' };
+
     const ok = await sstConfirm(
         `Aprovar cadastro de "${s.nome}"?\n\n` +
         `E-mail: ${s.email}\n` +
         `Setor: ${s.setor || '—'}\n` +
-        `Ramal: ${s.ramal || '—'}\n\n` +
+        `Ramal: ${s.ramal || '—'}\n` +
+        `Perfil: ${roleNames[role]}\n\n` +
         `A conta será criada com a senha escolhida.`,
         'Aprovar Cadastro',
         'info'
@@ -148,7 +154,7 @@ export async function approveSignup(signupId) {
             setor: s.setor || '',
             ramal: s.ramal || '',
             cargo: s.cargo || '',
-            role: 'user',
+            role,
             active: true,
             provider: s.origin === 'google' ? 'google' : 'password',
             createdAt: new Date().toISOString(),
@@ -166,9 +172,9 @@ export async function approveSignup(signupId) {
         });
 
         await addHistory('Cadastro Aprovado', s.nome,
-            `E-mail: ${s.email} | Aprovado por: ${_currentUser?.name}`);
+            `E-mail: ${s.email} | Perfil: ${role} | Aprovado por: ${_currentUser?.name}`);
 
-        showNotification('Aprovado', `Conta criada para ${s.nome}.`, 'success');
+        showNotification('Aprovado', `Conta criada para ${s.nome} com perfil ${roleNames[role]}.`, 'success');
     } catch (err) {
         console.error('[Signups]', err);
         await sstAlert(err.message || 'Erro ao aprovar.', 'Erro', 'danger');
@@ -269,6 +275,9 @@ function updatePendingTable() {
         return;
     }
 
+    const prevRoles = {};
+    tbody.querySelectorAll('select[id^="signup-role-"]').forEach(sel => { prevRoles[sel.id] = sel.value; });
+
     tbody.innerHTML = pendentes.map(s => `
         <tr>
             <td>${formatDateTime(s.timestamp)}</td>
@@ -289,6 +298,11 @@ function updatePendingTable() {
             <td>${escapeHtml(s.ramal || '—')}</td>
             <td class="table-actions-col">
                 <div class="action-buttons" style="justify-content:flex-end;">
+                    <select id="signup-role-${s.id}" class="form-control signup-role-select" title="Perfil que a conta terá ao ser aprovada">
+                        <option value="user">Usuário</option>
+                        <option value="setor">Setor</option>
+                        <option value="admin">Administrador</option>
+                    </select>
                     <button onclick="approveSignup('${s.id}')" class="btn btn-success btn-sm">Aprovar</button>
                     <button onclick="rejectSignup('${s.id}')" class="btn btn-warning btn-sm">Recusar</button>
                     <button onclick="deleteSignup('${s.id}')" class="btn btn-danger btn-sm">
@@ -298,6 +312,11 @@ function updatePendingTable() {
             </td>
         </tr>
     `).join('');
+
+    Object.entries(prevRoles).forEach(([id, v]) => {
+        const el = document.getElementById(id);
+        if (el) el.value = v;
+    });
 }
 
 function updateRejectedTable() {

@@ -23,8 +23,7 @@ export function loadTheme() {
     if (t) {
         const sel = document.getElementById('theme-selector');
         if (sel) sel.value = t;
-        document.body.className = '';
-        if (t === 'dark') document.body.classList.add('dark-theme');
+        document.body.classList.toggle('dark-theme', t === 'dark');
     }
 }
 
@@ -34,8 +33,7 @@ export function setupThemeSelector() {
     sel.dataset.bound = 'true';
 
     sel.addEventListener('change', function () {
-        document.body.className = '';
-        if (this.value === 'dark') document.body.classList.add('dark-theme');
+        document.body.classList.toggle('dark-theme', this.value === 'dark');
         localStorage.setItem(THEME_STORAGE_KEY, this.value);
         showNotification('Tema Alterado', 'Aparência atualizada.', 'success', 2000);
     });

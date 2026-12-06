@@ -1,5 +1,10 @@
 // ============================================================
-// SSOT · FROTA — Cadastro Personalizado + Firebase (v11.0)
+// SSOT · FROTA — Cadastro Personalizado + Firebase (v12.0)
+// Alterações v12.0:
+//  - Layout igual ao do webapp: seletor de veículo no topo, lista por mês
+//    com ícones coloridos (percurso, abastecimento, serviço, checklist...)
+//  - Guia Viagens dividida: lista à esquerda e Lembretes à direita
+//  - Filtro por veículo em todas as abas
 // Alterações v11.0:
 //  - FEAT: Cards de Viagens com "Origem → Destino" em destaque
 //  - FEAT: Cálculo de KM por odômetro (inicial → final)
@@ -79,6 +84,26 @@ let _unsub = null;
 let _firebaseReady = false;
 let _viewMode = 'cards';
 let _optsOpen = false;
+let _vehicleKey = 'all';          // veículo escolhido no topo ('all' = todos)
+let _vehMenuOpen = false;
+const _expandedChk = new Set();   // checklists com todas as perguntas abertas
+
+// Lembretes são opcionais: se js/fleet-reminders.js não carregar, a Frota segue funcionando
+let Reminders = {
+    setRemindersContext() {},
+    captureReminderDraft() { return null; },
+    restoreReminderDraft() {},
+    mountReminders(el) {
+        if (el) el.innerHTML = '<div class="rem-empty rem-error">Os lembretes não carregaram. Confira se o arquivo js/fleet-reminders.js está na pasta js.</div>';
+    }
+};
+import('./fleet-reminders.js')
+    .then((m) => {
+        Reminders = m;
+        Reminders.setRemindersContext(_db, _currentUser);
+        if (_initialized) renderActivePanel();
+    })
+    .catch((err) => console.warn('[FleetExcel] lembretes indisponíveis:', err));
 
 function openModalSafe(id) {
     const el = document.getElementById(id);
@@ -103,6 +128,7 @@ function closeModalSafe(id) {
 export function setFleetExcelContext(db, currentUser) {
     _db = db || null;
     _currentUser = currentUser || null;
+    Reminders.setRemindersContext(_db, _currentUser);
 }
 
 export function initFleetExcel(target) {
@@ -157,6 +183,17 @@ function bindGlobals() {
     window.fleetExcelSortDir   = setSortDir;
     window.fleetExcelClearSort = clearSort;
     window.fleetExcelSetView   = setViewMode;
+    window.fleetExcelToggleVehicles = toggleVehicleMenu;
+    window.fleetExcelPickVehicle    = pickVehicle;
+    window.fleetExcelToggleChk      = toggleChecklist;
+
+    // fecha o menu de veículos ao clicar fora
+    document.addEventListener('click', (e) => {
+        if (!_vehMenuOpen) return;
+        if (e.target.closest('.fleet-hero')) return;
+        _vehMenuOpen = false;
+        document.getElementById('fleet-vehicle-menu')?.classList.add('hidden');
+    });
 }
 
 function subscribeFleet() {
@@ -274,7 +311,13 @@ function renderActivePanel() {
             </div>`;
         }
     } else if (aba.sheetKey) {
+        const draft = (_activeAba === 'viagens') ? Reminders.captureReminderDraft() : null;
         container.innerHTML = renderDataPanel(_activeAba, aba);
+        if (_activeAba === 'viagens') {
+            const side = container.querySelector('#fleet-reminders-panel');
+            Reminders.mountReminders(side, () => getVehicleOptions().map(o => o.label));
+            Reminders.restoreReminderDraft(draft);
+        }
     }
 }
 
@@ -495,6 +538,311 @@ function renderImportPanel() {
     `;
 }
 
+// ============================================================
+// LAYOUT DO WEBAPP — veículos, resumo por tipo e datas (v12.0)
+// ============================================================
+const VEH_COL_ALIASES = ['veiculo', 'placa', 'viatura', 'carro', 'veiculo_placa', 'frota'];
+
+const TYPE_META = {
+    percursos:      { label: 'Percurso',      icon: 'i-route',        cls: 'wl-route' },
+    abastecimentos: { label: 'Abastecimento', icon: 'i-truck',        cls: 'wl-fuel' },
+    servicos:       { label: 'Serviço',       icon: 'i-cog',          cls: 'wl-service' },
+    despesas:       { label: 'Despesa',       icon: 'i-file-text',    cls: 'wl-expense' },
+    leituras:       { label: 'Leitura',       icon: 'i-clock',        cls: 'wl-reading' },
+    checklist:      { label: 'Checklist',     icon: 'i-check-circle', cls: 'wl-check' },
+    veiculos:       { label: 'Veículo',       icon: 'i-car',          cls: 'wl-vehicle' }
+};
+
+const CHK_META  = ['data', 'date', 'dia', 'hora', 'time', 'veiculo', 'placa', 'status', 'observacao', 'observacoes', 'obs', 'id'];
+const CHK_GOOD  = ['ok', 'sim', 'conforme', 'bom', 'boa', 'normal', 's', 'x', 'true', 'aprovado', 'regular'];
+const CHK_BAD   = ['nao', 'ruim', 'problema', 'defeito', 'falha', 'n', 'false', 'reprovado', 'avariado', 'quebrado', 'vazando'];
+const QA_PREVIEW = 6;
+
+const MESES_LONGOS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+
+function normKey(v) {
+    return String(v ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '');
+}
+
+// Procura a coluna: primeiro nome exato (na ordem dada), depois "contém"
+function colBy(headers, names, loose = true) {
+    const keys = (headers || []).map(normalizeHeaderKey);
+    for (const n of names) { const i = keys.indexOf(n); if (i >= 0) return i; }
+    if (loose) for (const n of names) { const i = keys.findIndex(k => k.includes(n)); if (i >= 0) return i; }
+    return -1;
+}
+
+function looseDate(v) {
+    if (v == null || v === '') return null;
+    if (v instanceof Date) return isNaN(v.getTime()) ? null : v;
+    if (typeof v === 'number') {
+        if (v > 20000 && v < 80000) {
+            const d = new Date(Math.round((v - 25569) * 86400 * 1000));
+            return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+        }
+        return null;
+    }
+    const s = String(v).trim();
+    const br = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})(?:[ T,]+(\d{1,2}):(\d{2}))?/.exec(s);
+    if (br) {
+        let y = parseInt(br[3], 10); if (y < 100) y += 2000;
+        const mo = parseInt(br[2], 10), da = parseInt(br[1], 10);
+        if (mo < 1 || mo > 12 || da < 1 || da > 31) return null;
+        const dt = new Date(y, mo - 1, da, parseInt(br[4] || '0', 10), parseInt(br[5] || '0', 10));
+        return dt.getMonth() === mo - 1 ? dt : null;
+    }
+    const iso = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(s);
+    if (iso) return new Date(+iso[1], +iso[2] - 1, +iso[3], +(iso[4] || 0), +(iso[5] || 0));
+    const dt = new Date(s);
+    return isNaN(dt.getTime()) ? null : dt;
+}
+
+const fmtBR = (d) => d ? `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}` : '';
+const brl = (n) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const dec = (n, d = 1) => n.toLocaleString('pt-BR', { maximumFractionDigits: d });
+
+// ---- Veículos (cadastro + citados nos registros) ----
+let _vehCache = { src: null, opts: [] };
+
+function keysMatch(keys, n) {
+    return keys.some(k => k && (n === k || (k.length >= 5 && n.includes(k))));
+}
+
+function getVehicleOptions() {
+    if (_vehCache.src === _data) return _vehCache.opts;
+
+    const sd = _data.veiculos || { headers: [], rows: [] };
+    const h = sd.headers || [];
+    const iPlaca = colBy(h, ['placa'], false);
+    const iNome = colBy(h, ['nome', 'apelido', 'modelo', 'veiculo', 'descricao', 'marca_modelo', 'modelo_veiculo'], false);
+
+    const opts = [];
+    const seen = new Set();
+
+    (sd.rows || []).forEach(row => {
+        const placa = iPlaca >= 0 ? String(row[iPlaca] ?? '').trim() : '';
+        const nome = iNome >= 0 ? String(row[iNome] ?? '').trim() : '';
+        const label = [nome, placa].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ');
+        if (!label) return;
+        const keys = [normKey(placa), normKey(nome)].filter(Boolean);
+        const id = keys[0] || normKey(label);
+        if (seen.has(id)) return;
+        seen.add(id);
+        opts.push({ id, label, keys: keys.length ? keys : [normKey(label)] });
+    });
+
+    // veículos citados nos registros, mas que não estão no cadastro
+    ['percursos', 'abastecimentos', 'servicos', 'despesas', 'leituras', 'checklist'].forEach(sk => {
+        const d = _data[sk];
+        if (!d) return;
+        const i = colBy(d.headers || [], VEH_COL_ALIASES, false);
+        if (i < 0) return;
+        (d.rows || []).forEach(row => {
+            const raw = String(row[i] ?? '').trim();
+            if (!raw) return;
+            const n = normKey(raw);
+            if (seen.has(n) || opts.some(o => keysMatch(o.keys, n))) return;
+            seen.add(n);
+            opts.push({ id: n, label: raw, keys: [n] });
+        });
+    });
+
+    opts.sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
+    _vehCache = { src: _data, opts };
+    return opts;
+}
+
+function vehicleLabelFor(raw) {
+    const n = normKey(raw);
+    if (!n) return '';
+    const o = getVehicleOptions().find(x => keysMatch(x.keys, n));
+    return o ? o.label : String(raw).trim();
+}
+
+function rowMatchesVehicle(sheetKey, headers, row, opt) {
+    if (sheetKey === 'veiculos') {
+        const iPlaca = colBy(headers, ['placa'], false);
+        const iNome = colBy(headers, ['nome', 'apelido', 'modelo', 'veiculo', 'descricao', 'marca_modelo', 'modelo_veiculo'], false);
+        const ks = [iPlaca >= 0 ? normKey(row[iPlaca]) : '', iNome >= 0 ? normKey(row[iNome]) : ''].filter(Boolean);
+        return ks.some(k => opt.keys.includes(k));
+    }
+    const i = colBy(headers, VEH_COL_ALIASES, false);
+    if (i < 0) return false;
+    return keysMatch(opt.keys, normKey(row[i]));
+}
+
+// ---- Resumo de cada registro (título, detalhe, valor, data) ----
+function dateIndexFor(sheetKey, headers) {
+    if (sheetKey === 'percursos') {
+        const c = getViagemCols(headers);
+        if (c.data >= 0) return c.data;
+    }
+    return colBy(headers, ['data', 'data_hora', 'date', 'dia', 'data_abastecimento', 'data_servico', 'data_viagem', 'data_saida'], true);
+}
+
+function summarize(sheetKey, headers, row) {
+    const pick = (i) => (i >= 0 ? String(row[i] ?? '').trim() : '');
+    const meta = TYPE_META[sheetKey] || { label: 'Registro', icon: 'i-file-text', cls: 'wl-expense' };
+    const iVeh = colBy(headers, VEH_COL_ALIASES, false);
+    const veh = iVeh >= 0 ? vehicleLabelFor(pick(iVeh)) : '';
+    const iDate = dateIndexFor(sheetKey, headers);
+    const date = iDate >= 0 ? looseDate(row[iDate]) : null;
+    const money = () => {
+        const i = colBy(headers, ['valor_total', 'valor', 'total', 'custo', 'preco'], true);
+        const n = i >= 0 ? parseNumeric(row[i]) : null;
+        return n !== null ? brl(n) : '';
+    };
+
+    let title = meta.label + (veh ? ` • ${truncateValue(veh, 34)}` : '');
+    let detail = '', value = '';
+
+    switch (sheetKey) {
+        case 'percursos': {
+            const c = getViagemCols(headers);
+            const km = computeKm(c, row);
+            const o = pick(c.origem), d = pick(c.destino);
+            detail = (o || d) ? `${o || '?'} → ${d || '?'}` : (pick(c.finalidade) || 'Percurso');
+            if (km.inicial !== null && km.final !== null) {
+                detail += ` • ${formatKmNumber(km.inicial)} a ${formatKmNumber(km.final)} km`;
+            }
+            if (pick(c.motorista)) detail += ` • ${pick(c.motorista)}`;
+            value = km.total !== null ? formatKm(km.total) : (km.source === 'invalido' ? 'Odômetro inválido' : '');
+            break;
+        }
+        case 'abastecimentos': {
+            const iL = colBy(headers, ['litros', 'litro', 'qtd_litros', 'quantidade_litros'], true);
+            const iC = colBy(headers, ['combustivel', 'tipo_combustivel', 'tipo'], true);
+            const l = iL >= 0 ? parseNumeric(row[iL]) : null;
+            const comb = pick(iC);
+            detail = l !== null ? `${dec(l, 2)} litros${comb ? ' • ' + comb : ''}` : (comb || 'Abastecimento');
+            value = money();
+            break;
+        }
+        case 'servicos':
+            detail = pick(colBy(headers, ['descricao', 'servico', 'tipo_servico', 'tipo', 'observacao'], true)) || 'Serviço';
+            value = money();
+            break;
+        case 'despesas':
+            detail = pick(colBy(headers, ['descricao', 'categoria', 'tipo', 'despesa', 'observacao'], true)) || 'Despesa';
+            value = money();
+            break;
+        case 'leituras': {
+            const i = colBy(headers, ['odometro', 'km', 'leitura', 'quilometragem', 'km_atual'], true);
+            const n = i >= 0 ? parseNumeric(row[i]) : null;
+            detail = n !== null ? `Odômetro: ${dec(n, 1)} km` : 'Leitura de odômetro';
+            value = n !== null ? `${dec(n, 1)} km` : '';
+            break;
+        }
+        case 'veiculos': {
+            const iNome = colBy(headers, ['nome', 'apelido', 'modelo', 'veiculo', 'descricao', 'marca_modelo', 'modelo_veiculo'], false);
+            const iPlaca = colBy(headers, ['placa'], false);
+            const parts = ['marca', 'ano', 'combustivel', 'cor'].map(k => pick(colBy(headers, [k], false))).filter(Boolean);
+            title = pick(iNome) || pick(iPlaca) || 'Veículo';
+            detail = parts.join(' • ') || 'Cadastro de veículo';
+            value = pick(iPlaca);
+            break;
+        }
+        default: break;
+    }
+
+    return { meta, title, detail, value, date, dateText: fmtBR(date) };
+}
+
+function checklistView(headers, row) {
+    const items = [];
+    headers.forEach((h, i) => {
+        if (!h || CHK_META.includes(normalizeHeaderKey(h))) return;
+        const v = String(row[i] ?? '').trim();
+        const n = normKey(v);
+        items.push({ q: h, a: v, k: CHK_GOOD.includes(n) ? 'good' : CHK_BAD.includes(n) ? 'bad' : '' });
+    });
+    let status = String(row[colBy(headers, ['status'], false)] ?? '').trim();
+    if (!status && items.length) status = items.some(c => c.k === 'bad') ? 'Problema' : 'OK';
+    const sn = normKey(status);
+    const sk = CHK_GOOD.includes(sn) ? 'good' : CHK_BAD.includes(sn) || sn === 'problema' ? 'bad' : (/aten/.test(sn) ? 'warn' : '');
+    const obs = String(row[colBy(headers, ['observacao', 'observacoes', 'obs'], false)] ?? '').trim();
+    return { items, status, sk, obs };
+}
+
+function monthTitle(d) {
+    return d ? `${MESES_LONGOS[d.getMonth()]} ${d.getFullYear()}` : 'Sem data';
+}
+
+function heroStats(sheetKey, headers, filtered) {
+    const stats = [{ label: 'Registros', value: String(filtered.length) }];
+    const sum = (colNames) => {
+        const i = colBy(headers, colNames, true);
+        if (i < 0) return null;
+        let t = 0, any = false;
+        filtered.forEach(it => { const n = parseNumeric(it.row[i]); if (n !== null) { t += n; any = true; } });
+        return any ? t : null;
+    };
+
+    if (sheetKey === 'percursos') {
+        const c = getViagemCols(headers);
+        let km = 0, any = false;
+        filtered.forEach(it => { const r = computeKm(c, it.row); if (r.total !== null) { km += r.total; any = true; } });
+        if (any) stats.push({ label: 'Km rodados', value: formatKm(km) });
+    } else if (sheetKey === 'abastecimentos') {
+        const l = sum(['litros', 'litro', 'qtd_litros', 'quantidade_litros']);
+        const v = sum(['valor_total', 'valor', 'total', 'custo']);
+        if (l !== null) stats.push({ label: 'Litros', value: dec(l, 1) });
+        if (v !== null) stats.push({ label: 'Gasto', value: brl(v) });
+    } else if (sheetKey === 'servicos' || sheetKey === 'despesas') {
+        const v = sum(['valor_total', 'valor', 'total', 'custo']);
+        if (v !== null) stats.push({ label: 'Total', value: brl(v) });
+    }
+    return stats;
+}
+
+function renderHero(sheetKey, headers, filtered) {
+    const opts = getVehicleOptions();
+    const cur = opts.find(o => o.id === _vehicleKey);
+    const name = cur ? cur.label : 'Todos os veículos';
+    const stats = heroStats(sheetKey, headers, filtered);
+
+    return `
+        <div class="fleet-hero">
+            <button type="button" class="fleet-vehicle-picker" onclick="window.fleetExcelToggleVehicles()" aria-haspopup="listbox">
+                <span class="fvp-ico"><svg class="si"><use href="#i-car"/></svg></span>
+                <span class="fvp-text">
+                    <span class="fvp-label">Veículo</span>
+                    <span class="fvp-name">${escapeHtml(name)}</span>
+                </span>
+                <span class="fvp-chev"><svg class="si"><use href="#i-chevron-down"/></svg></span>
+            </button>
+            <div class="fleet-hero-stats">
+                ${stats.map(s => `<div class="fleet-hero-stat"><b>${escapeHtml(s.value)}</b><span>${escapeHtml(s.label)}</span></div>`).join('')}
+            </div>
+            <div class="fleet-vehicle-menu ${_vehMenuOpen ? '' : 'hidden'}" id="fleet-vehicle-menu" role="listbox">
+                <button type="button" class="fleet-vehicle-option ${_vehicleKey === 'all' ? 'active' : ''}"
+                        onclick="window.fleetExcelPickVehicle('all')">Todos os veículos</button>
+                ${opts.map((o, i) => `
+                <button type="button" class="fleet-vehicle-option ${o.id === _vehicleKey ? 'active' : ''}"
+                        onclick="window.fleetExcelPickVehicle(${i})">${escapeHtml(o.label)}</button>`).join('')}
+            </div>
+        </div>
+    `;
+}
+
+function toggleVehicleMenu() {
+    _vehMenuOpen = !_vehMenuOpen;
+    document.getElementById('fleet-vehicle-menu')?.classList.toggle('hidden', !_vehMenuOpen);
+}
+
+function pickVehicle(which) {
+    const opts = getVehicleOptions();
+    _vehicleKey = (which === 'all' || !opts[which]) ? 'all' : opts[which].id;
+    _vehMenuOpen = false;
+    _page = 0;
+    renderActivePanel();
+}
+
+function toggleChecklist(key) {
+    if (_expandedChk.has(key)) _expandedChk.delete(key); else _expandedChk.add(key);
+    renderActivePanel();
+}
+
 function renderDataPanel(key, aba) {
     const sheetData = _data[aba.sheetKey] || { headers: [], rows: [] };
     const headers = sheetData.headers || [];
@@ -510,6 +858,20 @@ function renderDataPanel(key, aba) {
         filtered = filtered.filter(item =>
             (item.row || []).some(c => String(c ?? '').toLowerCase().includes(s))
         );
+    }
+
+    if (_vehicleKey !== 'all') {
+        const opt = getVehicleOptions().find(o => o.id === _vehicleKey);
+        if (opt) filtered = filtered.filter(item => rowMatchesVehicle(aba.sheetKey, headers, item.row, opt));
+    }
+
+    if (_sortCol < 0 && hasHeaders) {
+        // padrão do webapp: mais recentes primeiro (registros sem data ficam no fim)
+        const iDate = dateIndexFor(aba.sheetKey, headers);
+        if (iDate >= 0) {
+            filtered.forEach(it => { const d = looseDate(it.row[iDate]); it.ts = d ? d.getTime() : -Infinity; });
+            filtered.sort((a, b) => (b.ts - a.ts) || (b.origIdx - a.origIdx));
+        }
     }
 
     if (_sortCol >= 0 && _sortCol < headers.length) {
@@ -546,7 +908,7 @@ function renderDataPanel(key, aba) {
     const sortActive = _sortCol >= 0;
     const sortDirLabel = _sortDir === 1 ? '↑ Asc' : '↓ Desc';
 
-    return `
+    const cardHtml = `
         <div class="card card-elevated">
             <div class="card-header">
                 <div class="card-header-title">
@@ -639,20 +1001,94 @@ function renderDataPanel(key, aba) {
             </div>
         </div>
     `;
+
+    const heroHtml = renderHero(aba.sheetKey, headers, filtered);
+
+    if (key === 'viagens') {
+        return `
+            <div class="fleet-split">
+                <div class="fleet-split-main">${heroHtml}${cardHtml}</div>
+                <aside class="fleet-split-side card card-elevated" id="fleet-reminders-panel"></aside>
+            </div>
+        `;
+    }
+    return heroHtml + cardHtml;
 }
 
 // ============================================================
 // CARDS VIEW — dispatcher (detecta viagens e usa renderizador próprio)
 // ============================================================
 function renderCardsView(key, aba, headers, pageItems, colsToShow) {
-    // v11.0: viagens tem card próprio com Origem → Destino + KM
-    if (isViagensSheet(aba)) {
-        const cols = getViagemCols(headers);
-        if (cols.origem >= 0 || cols.destino >= 0 || cols.odometro_inicial >= 0 || cols.odometro_final >= 0) {
-            return renderViagensGrid(key, headers, pageItems, colsToShow, cols);
-        }
+    // v12.0: lista no estilo do webapp para todos os tipos conhecidos
+    if (TYPE_META[aba.sheetKey]) {
+        return renderWebappList(key, aba, headers, pageItems);
     }
     return renderGenericCards(key, headers, pageItems, colsToShow);
+}
+
+function renderWebappList(key, aba, headers, pageItems) {
+    const sheetKey = aba.sheetKey;
+    let html = '';
+    let lastMonth = null;
+    const grouped = dateIndexFor(sheetKey, headers) >= 0;   // abas sem data (ex.: Veículos) não têm títulos de mês
+
+    pageItems.forEach(item => {
+        const sum = summarize(sheetKey, headers, item.row);
+        const month = monthTitle(sum.date);
+        if (grouped && month !== lastMonth) {
+            html += `<div class="wl-month">${escapeHtml(month)}</div>`;
+            lastMonth = month;
+        }
+        html += sheetKey === 'checklist'
+            ? renderChecklistItem(key, headers, item, sum)
+            : renderWebappItem(key, item, sum);
+    });
+
+    return `<div class="wl-list">${html}</div>`;
+}
+
+function renderWebappItem(key, item, sum) {
+    return `
+        <div class="wl-item" onclick="window.fleetExcelView('${key}', ${item.origIdx})">
+            <i class="wl-ico ${sum.meta.cls}"><svg class="si"><use href="#${sum.meta.icon}"/></svg></i>
+            <div class="wl-main">
+                <span class="wl-title" title="${escapeHtml(sum.title)}">${escapeHtml(sum.title)}</span>
+                <span class="wl-detail">${escapeHtml(sum.detail)}</span>
+            </div>
+            <div class="wl-side">
+                <span class="wl-value">${escapeHtml(sum.value)}</span>
+                <span class="wl-date">${escapeHtml(sum.dateText)}</span>
+            </div>
+            ${opActions(key, item.origIdx)}
+        </div>
+    `;
+}
+
+function renderChecklistItem(key, headers, item, sum) {
+    const c = checklistView(headers, item.row);
+    const ckey = `${key}:${item.origIdx}`;
+    const open = _expandedChk.has(ckey);
+    const rows = (open ? c.items : c.items.slice(0, QA_PREVIEW)).map(it => `
+        <div class="wl-qa"><span class="wl-qa-q">${escapeHtml(it.q)}</span><span class="wl-qa-a ${it.a ? it.k : 'empty'}">${escapeHtml(it.a || '—')}</span></div>`).join('');
+    const toggle = c.items.length > QA_PREVIEW
+        ? `<button type="button" class="wl-qa-toggle" onclick="event.stopPropagation();window.fleetExcelToggleChk('${ckey}')">${open ? 'Mostrar menos' : `Ver todas as ${c.items.length} perguntas`}</button>` : '';
+
+    return `
+        <div class="wl-item wl-tall" onclick="window.fleetExcelView('${key}', ${item.origIdx})">
+            <div class="wl-row-top">
+                <i class="wl-ico ${sum.meta.cls}"><svg class="si"><use href="#${sum.meta.icon}"/></svg></i>
+                <div class="wl-main">
+                    <span class="wl-title">${escapeHtml(sum.title)}</span>
+                    <span class="wl-date">${escapeHtml(sum.dateText)}</span>
+                </div>
+                <div class="wl-side">${c.status ? `<span class="wl-badge ${c.sk}">${escapeHtml(c.status)}</span>` : ''}</div>
+                ${opActions(key, item.origIdx)}
+            </div>
+            ${c.obs ? `<div class="wl-qa-obs">${escapeHtml(c.obs)}</div>` : ''}
+            ${rows ? `<div class="wl-qa-list">${rows}</div>` : ''}
+            ${toggle}
+        </div>
+    `;
 }
 
 // ============================================================
