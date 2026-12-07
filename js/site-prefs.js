@@ -6,6 +6,8 @@
 //   users/{uid}/settings/theme            → escolha PESSOAL (só desta conta)
 //   users/{uid}/settings/sidebarCollapsed → barra lateral recolhida (pessoal)
 //   siteSettings/theme                    → escolha para TODOS (só administrador)
+//   siteSettings/tabAccess/{setor|mobile} → guias ocultas para o perfil Setor e para o
+//                                           app Mobile (só administrador altera)
 //
 // Regra de prioridade: vale a escolha mais recente. Se o administrador
 // salvar "para todos" depois da escolha pessoal de alguém, a dele passa a
@@ -50,6 +52,7 @@ let _isAdmin = false;
 let _personal = null;          // { palette, animations, setAt }
 let _global = null;            // { palette, animations, updatedAt, updatedBy }
 let _sidebarCollapsed = false;
+let _tabAccess = {};            // { setor: { hidden: [...] }, mobile: { hidden: [...] } }
 let _unsubs = [];
 let _draft = null;             // { palette, animations } enquanto a pessoa escolhe
 let _toggleBound = false;
@@ -126,6 +129,12 @@ export function subscribeSitePrefs() {
             if (role && typeof window.__onRoleChanged === 'function') window.__onRoleChanged(role);
         }, () => { /* sem permissão de leitura: ignora */ }));
 
+        // guias liberadas para Setor e Mobile (definidas pelo administrador)
+        _unsubs.push(onValue(ref(_db, 'siteSettings/tabAccess'), (snap) => {
+            _tabAccess = snap.val() || {};
+            if (typeof window.__onTabAccessChanged === 'function') window.__onTabAccessChanged();
+        }, (err) => console.warn('[SitePrefs] guias:', err?.code || err?.message)));
+
         _unsubs.push(onValue(ref(_db, 'siteSettings/theme'), (snap) => {
             _global = snap.val() || null;
             applyEffective();
@@ -142,6 +151,7 @@ export function unsubscribeSitePrefs() {
     _unsubs = [];
     _personal = null;
     _global = null;
+    _tabAccess = {};
     _draft = null;
 }
 
@@ -333,5 +343,48 @@ async function resetMyTheme() {
     } catch (err) {
         console.error('[SitePrefs] reset:', err);
         showNotification('Erro', 'Não foi possível restaurar.', 'danger');
+    }
+}
+
+
+// ============================================================
+// GUIAS VISÍVEIS POR PERFIL (Setor e Mobile)
+// ============================================================
+export function getRoleHiddenTabs(role) {
+    const raw = _tabAccess?.[role]?.hidden;
+    if (!raw) return [];
+    return (Array.isArray(raw) ? raw : Object.values(raw)).filter(x => typeof x === 'string');
+}
+
+export function getRoleTabsMeta(role) {
+    const n = _tabAccess?.[role] || {};
+    return { updatedAt: n.updatedAt || null, updatedBy: n.updatedBy || '' };
+}
+
+export async function saveRoleHiddenTabs(role, hidden) {
+    if (!_db || !_user || !_isAdmin) {
+        showNotification('Atenção', 'Só administradores podem alterar as guias de outros perfis.', 'warning');
+        return false;
+    }
+    if (role !== 'setor' && role !== 'mobile') return false;
+
+    const list = Array.from(new Set(hidden || []));
+    try {
+        await update(ref(_db, `siteSettings/tabAccess/${role}`), {
+            hidden: list.length ? list : null,
+            updatedAt: Date.now(),
+            updatedBy: _user.name || 'Administrador'
+        });
+        try {
+            await addHistory('Guias Visíveis', '-', `${role === 'setor' ? 'Perfil Setor' : 'Mobile'}: ${list.length} guia(s) oculta(s)`);
+        } catch (e) { /* histórico é opcional */ }
+        return true;
+    } catch (err) {
+        console.error('[SitePrefs] guias:', err);
+        const denied = err?.code === 'PERMISSION_DENIED' || /permission/i.test(err?.message || '');
+        showNotification('Erro',
+            denied ? 'O banco não permitiu salvar. Libere "siteSettings" para administradores nas regras.' : 'Não foi possível salvar as guias.',
+            'danger', 7000);
+        return false;
     }
 }
