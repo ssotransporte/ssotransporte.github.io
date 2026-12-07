@@ -1,5 +1,7 @@
 // ============================================================
-// SSOT Mobile - app.js  (v1.5.2)
+// SSOT Mobile - app.js  (v1.6.0)
+// v1.6.0: guias da barra inferior controladas pelo administrador no site
+//         (Configurações › Guias visíveis › Mobile)
 // ============================================================
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getDatabase, ref, onValue, update, set, get, query, orderByChild, equalTo } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
@@ -16,7 +18,7 @@ const db = getDatabase(app);
 const auth = getAuth(app);
 
 // ============ CONSTANTES ============
-const APP_VERSION = '1.5.2';
+const APP_VERSION = '1.6.0';
 const SITE = 'https://ssotransporte.github.io/';
 const URL_REQUERIMENTO = SITE + 'requerimento.html';
 // Enquanto a estrutura de cadastro do site principal não é confirmada: se o cadastro de quem entra com
@@ -504,6 +506,7 @@ function endSession() {
     vehicles = []; team = []; notifs = []; notifSeen = null;
     Object.keys(loaded).forEach(k => loaded[k] = false);
     $('cfg-team-card').classList.add('hidden');
+    try { aplicarGuiasMobile([]); } catch (e) {}
     $('notif-badge').classList.add('hidden');
     $('hero').classList.remove('hidden');
     $('login-screen').classList.remove('hidden');
@@ -585,7 +588,42 @@ function iniciarApp() {
     carregarVeiculos();
     carregarRegistros();
     carregarNotificacoes();
+    carregarGuiasMobile();
     if (isAdmin) carregarEquipe();
+}
+
+// ============ GUIAS VISÍVEIS NO MOBILE ============
+// O administrador escolhe no site (Configurações › Guias visíveis › Mobile) o que aparece na barra inferior.
+// Início e Configurações sempre aparecem. Administradores sempre veem tudo.
+const MOBILE_OPTIONAL_TABS = ['abastecimentos', 'checklist', 'fab'];
+
+function aplicarGuiasMobile(hidden) {
+    const list = isAdmin ? [] : (Array.isArray(hidden) ? hidden : []);
+    MOBILE_OPTIONAL_TABS.forEach((id) => {
+        const off = list.includes(id);
+        if (id === 'fab') {
+            const wrap = $('fab-add') && $('fab-add').closest('.nav-fab-wrapper');
+            if (wrap) wrap.classList.toggle('hidden', off);
+        } else {
+            const btn = document.querySelector(`.nav-item[data-tab="${id}"]`);
+            if (btn) btn.classList.toggle('hidden', off);
+        }
+    });
+    // se a guia aberta ficou escondida, volta para o Início
+    if (list.includes(activeTab)) {
+        const home = document.querySelector('.nav-item[data-tab="historico"]');
+        if (home) home.click();
+    }
+}
+
+function carregarGuiasMobile() {
+    try {
+        const unsub = onValue(ref(db, 'siteSettings/tabAccess/mobile/hidden'), (snap) => {
+            const v = snap.val();
+            aplicarGuiasMobile(v ? (Array.isArray(v) ? v : Object.values(v)) : []);
+        }, (err) => console.warn('[Guias] sem leitura (regras do banco):', err.code || err.message));
+        unsubscribers.push(unsub);
+    } catch (e) { console.warn('[Guias]', e); }
 }
 
 function onDbError(what) {
