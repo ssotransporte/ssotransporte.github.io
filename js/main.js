@@ -46,7 +46,8 @@ import * as Apresentacao from './apresentacao.js';
 // Preferências do site (cores, barra lateral) são opcionais: se o arquivo faltar, o sistema abre igual
 let SitePrefs = {
     setSitePrefsContext() {}, async subscribeSitePrefs() {}, unsubscribeSitePrefs() {},
-    applyTheme() {}, setupSidebarToggle() {}, renderThemeSettings() {}
+    applyTheme() {}, setupSidebarToggle() {}, renderThemeSettings() {},
+    getRoleHiddenTabs() { return []; }, getRoleTabsMeta() { return {}; }, async saveRoleHiddenTabs() { return false; }
 };
 const _sitePrefsReady = import('./site-prefs.js')
     .then((m) => { SitePrefs = m; })
@@ -64,7 +65,7 @@ let _loginInProgress = false;
 let _enterSystemDone = false;
 let _pendingDeepLink = null;
 let _areaMode = null;
-let _fleetCurrentTab = 'viagens';
+let _fleetCurrentTab = 'historico';
 let _routerActive = false;
 
 const AREA_KEY = 'ssot_area_';
@@ -92,7 +93,7 @@ function clearHashRoute() {
 }
 function updateHashForArea(area) {
     if (area === 'operacoes') {
-        const route = FLEET_TAB_TO_ROUTE[_fleetCurrentTab] || 'operacoes/viagens';
+        const route = FLEET_TAB_TO_ROUTE[_fleetCurrentTab] || 'operacoes/historico';
         setHashRoute(route);
     } else if (area === 'solicitacoes') {
         setHashRoute('solicitacoes/dashboard');
@@ -304,6 +305,10 @@ export function getHiddenTabs() {
     } catch (e) { return []; }
 }
 export function isTabHidden(tabId) {
+    // guias que o administrador escondeu para o perfil Setor (Dashboard e Histórico são sempre liberadas)
+    if (currentUser?.role === 'setor' && tabId !== 'admin-dashboard' && tabId !== 'historico'
+        && SitePrefs.getRoleHiddenTabs('setor').includes(tabId)) return true;
+
     if (tabId === 'admin-dashboard' || tabId === 'admin-servicos') return false;
     return getHiddenTabs().includes(tabId);
 }
@@ -324,7 +329,8 @@ const ALL_ADMIN_TABS = [
     { id: 'admin-lixeira',     label: 'Lixeira',        icon: 'i-trash',          area: 'solicitacoes' },
     { id: 'admin-perfil',      label: 'Perfil',         icon: 'i-user',           area: 'both' },
     { id: 'admin-servicos',    label: 'Configurações',  icon: 'i-cog',            area: 'both' },
-    { id: 'viagens',           label: 'Viagens',        icon: 'i-route',          area: 'operacoes' },
+    { id: 'historico',         label: 'Histórico',      icon: 'i-history',        area: 'operacoes' },
+    { id: 'viagens',           label: 'Percursos',      icon: 'i-route',          area: 'operacoes' },
     { id: 'veiculos',          label: 'Veículos',       icon: 'i-car',            area: 'operacoes' },
     { id: 'abastecimentos',    label: 'Abastecimentos', icon: 'i-truck',          area: 'operacoes' },
     { id: 'servicos',          label: 'Serviços',       icon: 'i-cog',            area: 'operacoes' },
@@ -335,48 +341,133 @@ const ALL_ADMIN_TABS = [
 ];
 const PROTECTED_TABS = ['admin-dashboard', 'admin-servicos'];
 
+// Para quem a lista está sendo editada: 'self' (só eu) | 'setor' | 'mobile'
+let _visTarget = 'self';
+
+// Guias do aplicativo Mobile (barra inferior). Início e Configurações sempre aparecem.
+const MOBILE_TABS = [
+    { id: 'historico',      label: 'Início',                icon: 'i-chart-line',   locked: true },
+    { id: 'abastecimentos', label: 'Abastecimentos',        icon: 'i-truck' },
+    { id: 'checklist',      label: 'Checklist',             icon: 'i-check-circle' },
+    { id: 'fab',            label: 'Botão Adicionar (+)',   icon: 'i-plus-circle' },
+    { id: 'configuracoes',  label: 'Configurações',         icon: 'i-cog',          locked: true }
+];
+// Para o perfil Setor, Dashboard e Histórico ficam sempre liberadas (são as telas iniciais)
+const ROLE_LOCKED_TABS = ['admin-dashboard', 'historico'];
+
 function renderTabsVisibilityUI() {
     const container = document.getElementById('tabs-visibility-container');
     if (!container) return;
 
-    const hidden = getHiddenTabs();
-    const sol = ALL_ADMIN_TABS.filter(t => t.area === 'solicitacoes' || t.area === 'both');
-    const ope = ALL_ADMIN_TABS.filter(t => t.area === 'operacoes' || t.area === 'both');
+    const isAdminUser = currentUser?.role === 'admin';
+    if (!isAdminUser) _visTarget = 'self';
 
-    const renderGroup = (title, tabs) => `
+    const checkbox = (attr, id, label, icon, checked, locked) => `
+        <label class="tabs-visibility-item${locked ? ' is-locked' : ''}">
+            <input type="checkbox" ${attr}="${id}" ${checked ? 'checked' : ''} ${locked ? 'disabled' : ''}>
+            <svg class="si"><use href="#${icon}"/></svg>
+            <span>${label}</span>
+            ${locked ? '<span class="tabs-visibility-lock" title="Sempre visível">🔒</span>' : ''}
+        </label>`;
+    const group = (title, items) => `
         <div class="tabs-visibility-group">
             <div class="tabs-visibility-group-title">${title}</div>
-            ${tabs.map(t => {
-                const locked = PROTECTED_TABS.includes(t.id);
-                const checked = locked ? true : !hidden.includes(t.id);
-                return `
-                    <label class="tabs-visibility-item${locked ? ' is-locked' : ''}">
-                        <input type="checkbox" data-tab-visibility="${t.id}" ${checked ? 'checked' : ''} ${locked ? 'disabled' : ''}>
-                        <svg class="si"><use href="#${t.icon}"/></svg>
-                        <span>${t.label}</span>
-                        ${locked ? '<span class="tabs-visibility-lock" title="Sempre visível">🔒</span>' : ''}
-                    </label>
-                `;
-            }).join('')}
-        </div>
-    `;
+            ${items.join('')}
+        </div>`;
 
-    container.innerHTML = renderGroup('Solicitações', sol) + renderGroup('Operações', ope);
+    const targets = [['self', 'Minhas guias']];
+    if (isAdminUser) targets.push(['setor', 'Perfil Setor'], ['mobile', 'Mobile']);
+    const bar = targets.length > 1
+        ? `<div class="tabs-inner tv-targets">${targets.map(([k, l]) =>
+            `<button type="button" class="tab-inner ${_visTarget === k ? 'active' : ''}" data-vis-target="${k}">${l}</button>`).join('')}</div>`
+        : '';
 
+    let note = '', body = '', footer = '';
+
+    if (_visTarget === 'self') {
+        const hidden = getHiddenTabs();
+        const sol = ALL_ADMIN_TABS.filter(t => t.area === 'solicitacoes' || t.area === 'both');
+        const ope = ALL_ADMIN_TABS.filter(t => t.area === 'operacoes' || t.area === 'both');
+        const mk = (tabs) => tabs.map(t => {
+            const locked = PROTECTED_TABS.includes(t.id);
+            return checkbox('data-tab-visibility', t.id, t.label, t.icon, locked ? true : !hidden.includes(t.id), locked);
+        });
+        note = '<p class="tv-note">Vale só para você, neste navegador.</p>';
+        body = group('Solicitações', mk(sol)) + group('Operações', mk(ope));
+    } else if (_visTarget === 'setor') {
+        const hidden = SitePrefs.getRoleHiddenTabs('setor');
+        const sol = ALL_ADMIN_TABS.filter(t => t.area === 'solicitacoes' || t.area === 'both');
+        const ope = ALL_ADMIN_TABS.filter(t => t.area === 'operacoes');
+        const mk = (tabs) => tabs.map(t => {
+            const locked = ROLE_LOCKED_TABS.includes(t.id);
+            return checkbox('data-role-tab', t.id, t.label, t.icon, locked ? true : !hidden.includes(t.id), locked);
+        });
+        note = '<p class="tv-note">Marque as guias que aparecem para usuários com perfil <b>Setor</b>. Administradores sempre veem todas. A mudança vale na hora para quem já está conectado.</p>';
+        body = group('Solicitações', mk(sol)) + group('Operações', mk(ope));
+        const meta = SitePrefs.getRoleTabsMeta('setor');
+        if (meta.updatedBy) footer = `<div class="tv-saved-by">Última alteração por ${meta.updatedBy}.</div>`;
+    } else {
+        const hidden = SitePrefs.getRoleHiddenTabs('mobile');
+        note = '<p class="tv-note">Marque o que aparece no aplicativo <b>Mobile</b> (barra inferior). Administradores sempre veem tudo no app.</p>';
+        body = group('Aplicativo Mobile', MOBILE_TABS.map(t =>
+            checkbox('data-role-tab', t.id, t.label, t.icon, t.locked ? true : !hidden.includes(t.id), !!t.locked)));
+        const meta = SitePrefs.getRoleTabsMeta('mobile');
+        if (meta.updatedBy) footer = `<div class="tv-saved-by">Última alteração por ${meta.updatedBy}.</div>`;
+    }
+
+    container.innerHTML = bar + note + body + footer;
+
+    container.querySelectorAll('[data-vis-target]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            _visTarget = btn.getAttribute('data-vis-target');
+            renderTabsVisibilityUI();
+        });
+    });
+
+    // ---- Minhas guias (só neste navegador) ----
     container.querySelectorAll('[data-tab-visibility]').forEach(cb => {
         if (cb.disabled) return;
         cb.addEventListener('change', function () {
             const tabId = this.getAttribute('data-tab-visibility');
             setTabHidden(tabId, !this.checked);
             if (_areaMode) renderAdminMenu();
-            if (!this.checked && _fleetCurrentTab === tabId) activateFleetTab('viagens', true);
+            if (!this.checked && _fleetCurrentTab === tabId) activateFleetTab('historico', true);
             if (!this.checked && document.getElementById(tabId + '-tab')?.classList.contains('active')) {
                 gotoAdminTab(_areaMode === 'operacoes' ? 'admin-frota' : 'admin-dashboard');
             }
             showNotification('Salvo', 'Preferência de guia atualizada.', 'success', 1500);
         });
     });
+
+    // ---- Perfil Setor / Mobile (salvo no banco, vale para todos desse perfil) ----
+    container.querySelectorAll('[data-role-tab]').forEach(cb => {
+        if (cb.disabled) return;
+        cb.addEventListener('change', async () => {
+            const hiddenNow = Array.from(container.querySelectorAll('[data-role-tab]'))
+                .filter(x => !x.disabled && !x.checked)
+                .map(x => x.getAttribute('data-role-tab'));
+            const ok = await SitePrefs.saveRoleHiddenTabs(_visTarget, hiddenNow);
+            if (ok) showNotification('Salvo', `Guias do ${_visTarget === 'setor' ? 'perfil Setor' : 'Mobile'} atualizadas.`, 'success', 1800);
+            else renderTabsVisibilityUI();   // volta ao que está salvo
+        });
+    });
 }
+
+// Alguém (administrador) mudou as guias de Setor/Mobile: o menu se ajusta na hora
+window.__onTabAccessChanged = function () {
+    if (!currentUser) return;
+    try {
+        if (_areaMode) renderAdminMenu();
+        if (_areaMode === 'operacoes') {
+            if (isTabHidden(_fleetCurrentTab)) activateFleetTab('historico', true);
+        } else if (_areaMode) {
+            const cur = document.querySelector('#admin-area .tab-content.active')?.id?.replace(/-tab$/, '');
+            if (cur && isTabHidden(cur)) gotoAdminTab('admin-dashboard');
+        }
+        const box = document.getElementById('tabs-visibility-container');
+        if (box && box.children.length) renderTabsVisibilityUI();
+    } catch (e) { console.warn('[SSOT] guias:', e); }
+};
 
 // ============================================================
 // MOBILE / MODAIS
@@ -864,7 +955,8 @@ function renderOperacoesMenu() {
     if (!menu) return;
 
     const defs = [
-        { id: 'viagens',        icon: 'i-route',        label: 'Viagens' },
+        { id: 'historico',      icon: 'i-history',      label: 'Histórico' },
+        { id: 'viagens',        icon: 'i-route',        label: 'Percursos' },
         { id: 'veiculos',       icon: 'i-car',          label: 'Veículos' },
         { id: 'abastecimentos', icon: 'i-truck',        label: 'Abastecimentos' },
         { id: 'servicos',       icon: 'i-cog',          label: 'Serviços' },
@@ -898,7 +990,7 @@ function renderOperacoesMenu() {
         });
     });
 
-    if (isTabHidden(_fleetCurrentTab)) _fleetCurrentTab = 'viagens';
+    if (isTabHidden(_fleetCurrentTab)) _fleetCurrentTab = 'historico';
 
     if (_fleetCurrentTab === 'importar') activateFleetTab('importar', true);
     else activateFleetTab(_fleetCurrentTab, true);
@@ -906,7 +998,7 @@ function renderOperacoesMenu() {
 
 function activateFleetTab(tabKey, silent) {
     if (!tabKey) return;
-    if (isTabHidden(tabKey) && tabKey !== 'importar') tabKey = 'viagens';
+    if (isTabHidden(tabKey) && tabKey !== 'importar') tabKey = 'historico';
     _fleetCurrentTab = tabKey;
 
     const menu = document.getElementById('top-menu-list');
@@ -935,7 +1027,7 @@ function activateFleetTab(tabKey, silent) {
     if (typeof window.fleetExcelSwitchTab === 'function') window.fleetExcelSwitchTab(tabKey);
 
     const titles = {
-        viagens: 'Viagens', veiculos: 'Veículos', abastecimentos: 'Abastecimentos',
+        historico: 'Histórico', viagens: 'Percursos', veiculos: 'Veículos', abastecimentos: 'Abastecimentos',
         servicos: 'Serviços', despesas: 'Despesas', leituras: 'Leituras',
         checklist: 'Checklist', relatorios: 'Relatórios', importar: 'Importar/Exportar'
     };
@@ -1013,7 +1105,7 @@ export function gotoAdminTab(tabId) {
 
     if (isTabHidden(tabId)) {
         tabId = _areaMode === 'operacoes' ? 'admin-frota' : 'admin-dashboard';
-        if (_areaMode === 'operacoes') { activateFleetTab('viagens'); return; }
+        if (_areaMode === 'operacoes') { activateFleetTab('historico'); return; }
     }
 
     document.querySelectorAll('#admin-area .tab-content').forEach(c => c.classList.remove('active'));
