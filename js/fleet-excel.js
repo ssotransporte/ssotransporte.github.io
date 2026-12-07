@@ -1,5 +1,12 @@
 // ============================================================
-// SSOT · FROTA — Cadastro Personalizado + Firebase (v12.0)
+// SSOT · FROTA — Cadastro Personalizado + Firebase (v13.0)
+// Alterações v13.0:
+//  - Guia HISTÓRICO (principal): tudo junto por data/hora mais recente
+//    (percursos, abastecimentos, serviços, despesas, leituras e checklist)
+//    com o botão Adicionar de 5 tipos
+//  - Guia PERCURSOS (antes Viagens): só lista quando um veículo é escolhido
+//  - Ao adicionar percurso, pergunta se usa o odômetro final do último como inicial
+//  - Removidos "Registros" e "Km rodados" do topo
 // Alterações v12.0:
 //  - Layout igual ao do webapp: seletor de veículo no topo, lista por mês
 //    com ícones coloridos (percurso, abastecimento, serviço, checklist...)
@@ -40,7 +47,8 @@ const SHEETS_CONFIG = {
 
 const ABAS = {
     importar:       { label: 'Importar/Exportar', icon: 'i-upload',       render: 'import' },
-    viagens:        { label: 'Viagens',           icon: 'i-route',        sheetKey: 'percursos',      sheetName: 'Percursos' },
+    historico:      { label: 'Histórico',         icon: 'i-history',      render: 'history' },
+    viagens:        { label: 'Percursos',         icon: 'i-route',        sheetKey: 'percursos',      sheetName: 'Percursos' },
     veiculos:       { label: 'Veículos',          icon: 'i-car',          sheetKey: 'veiculos',       sheetName: 'Veículos' },
     abastecimentos: { label: 'Abastecimentos',    icon: 'i-truck',        sheetKey: 'abastecimentos', sheetName: 'Abastecimentos' },
     servicos:       { label: 'Serviços',          icon: 'i-cog',          sheetKey: 'servicos',       sheetName: 'Serviços' },
@@ -71,7 +79,7 @@ let _db = null;
 let _currentUser = null;
 let _data = {};
 let _visibleCols = {};
-let _activeAba = 'viagens';
+let _activeAba = 'historico';
 let _initialized = false;
 let _searchTerm = '';
 let _page = 0;
@@ -86,7 +94,23 @@ let _viewMode = 'cards';
 let _optsOpen = false;
 let _vehicleKey = 'all';          // veículo escolhido no topo ('all' = todos)
 let _vehMenuOpen = false;
+let _addMenuOpen = false;          // menu Adicionar (5 tipos) da guia Histórico
+let _histType = 'all';            // filtro de tipo no Histórico ('all' ou sheetKey)
 const _expandedChk = new Set();   // checklists com todas as perguntas abertas
+
+// Marcas/logos são opcionais: se js/vehicle-brands.js não carregar, a Frota mostra o ícone do carro
+let Brands = {
+    detectBrand: () => '',
+    brandLogoHtml: () => '<svg class="si"><use href="#i-car"/></svg>',
+    vehicleDisplayName: (nome, placa) => String(nome || placa || 'Veículo').trim()
+};
+import('./vehicle-brands.js')
+    .then((m) => {
+        Brands = m;
+        _vehCache = { src: null, opts: [] };
+        if (_initialized) renderActivePanel();
+    })
+    .catch((err) => console.warn('[FleetExcel] marcas indisponíveis:', err));
 
 // Lembretes são opcionais: se js/fleet-reminders.js não carregar, a Frota segue funcionando
 let Reminders = {
@@ -183,16 +207,24 @@ function bindGlobals() {
     window.fleetExcelSortDir   = setSortDir;
     window.fleetExcelClearSort = clearSort;
     window.fleetExcelSetView   = setViewMode;
+    window.getFleetVehicleOptions   = getVehicleOptions;
     window.fleetExcelToggleVehicles = toggleVehicleMenu;
     window.fleetExcelPickVehicle    = pickVehicle;
     window.fleetExcelToggleChk      = toggleChecklist;
+    window.fleetExcelToggleAdd      = toggleAddMenu;
+    window.fleetExcelAddType        = addByType;
+    window.fleetExcelHistType       = setHistType;
 
     // fecha o menu de veículos ao clicar fora
     document.addEventListener('click', (e) => {
-        if (!_vehMenuOpen) return;
-        if (e.target.closest('.fleet-hero')) return;
-        _vehMenuOpen = false;
-        document.getElementById('fleet-vehicle-menu')?.classList.add('hidden');
+        if (_vehMenuOpen && !e.target.closest('.fleet-hero')) {
+            _vehMenuOpen = false;
+            document.getElementById('fleet-vehicle-menu')?.classList.add('hidden');
+        }
+        if (_addMenuOpen && !e.target.closest('.fleet-add-wrap')) {
+            _addMenuOpen = false;
+            document.getElementById('fleet-add-menu')?.classList.add('hidden');
+        }
     });
 }
 
@@ -310,10 +342,11 @@ function renderActivePanel() {
                 <p>Recarregue a página com Ctrl+F5.</p>
             </div>`;
         }
-    } else if (aba.sheetKey) {
-        const draft = (_activeAba === 'viagens') ? Reminders.captureReminderDraft() : null;
-        container.innerHTML = renderDataPanel(_activeAba, aba);
-        if (_activeAba === 'viagens') {
+    } else if (aba.render === 'history' || aba.sheetKey) {
+        const hasSide = _activeAba === 'historico' || _activeAba === 'viagens';
+        const draft = hasSide ? Reminders.captureReminderDraft() : null;
+        container.innerHTML = aba.render === 'history' ? renderHistoryPanel() : renderDataPanel(_activeAba, aba);
+        if (hasSide) {
             const side = container.querySelector('#fleet-reminders-panel');
             Reminders.mountReminders(side, () => getVehicleOptions().map(o => o.label));
             Reminders.restoreReminderDraft(draft);
@@ -615,6 +648,7 @@ function getVehicleOptions() {
     const h = sd.headers || [];
     const iPlaca = colBy(h, ['placa'], false);
     const iNome = colBy(h, ['nome', 'apelido', 'modelo', 'veiculo', 'descricao', 'marca_modelo', 'modelo_veiculo'], false);
+    const iMarca = colBy(h, ['marca', 'fabricante'], false);
 
     const opts = [];
     const seen = new Set();
@@ -622,13 +656,16 @@ function getVehicleOptions() {
     (sd.rows || []).forEach(row => {
         const placa = iPlaca >= 0 ? String(row[iPlaca] ?? '').trim() : '';
         const nome = iNome >= 0 ? String(row[iNome] ?? '').trim() : '';
-        const label = [nome, placa].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ');
-        if (!label) return;
+        const marca = iMarca >= 0 ? String(row[iMarca] ?? '').trim() : '';
+        if (!nome && !placa) return;
+
+        // só o nome cadastrado: a placa não aparece na escolha do veículo
+        const label = Brands.vehicleDisplayName(nome, placa);
         const keys = [normKey(placa), normKey(nome)].filter(Boolean);
         const id = keys[0] || normKey(label);
         if (seen.has(id)) return;
         seen.add(id);
-        opts.push({ id, label, keys: keys.length ? keys : [normKey(label)] });
+        opts.push({ id, label, plate: placa, brand: Brands.detectBrand({ marca, nome: nome || label }), keys: keys.length ? keys : [normKey(label)] });
     });
 
     // veículos citados nos registros, mas que não estão no cadastro
@@ -643,9 +680,14 @@ function getVehicleOptions() {
             const n = normKey(raw);
             if (seen.has(n) || opts.some(o => keysMatch(o.keys, n))) return;
             seen.add(n);
-            opts.push({ id: n, label: raw, keys: [n] });
+            opts.push({ id: n, label: Brands.vehicleDisplayName(raw, raw), plate: '', brand: Brands.detectBrand({ nome: raw }), keys: [n] });
         });
     });
+
+    // dois veículos com o mesmo nome: só nesse caso a placa entra para diferenciar
+    const count = {};
+    opts.forEach(o => { const k = normKey(o.label); count[k] = (count[k] || 0) + 1; });
+    opts.forEach(o => { if (count[normKey(o.label)] > 1 && o.plate) o.label = `${o.label} (${o.plate})`; });
 
     opts.sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
     _vehCache = { src: _data, opts };
@@ -769,7 +811,7 @@ function monthTitle(d) {
 }
 
 function heroStats(sheetKey, headers, filtered) {
-    const stats = [{ label: 'Registros', value: String(filtered.length) }];
+    const stats = [];
     const sum = (colNames) => {
         const i = colBy(headers, colNames, true);
         if (i < 0) return null;
@@ -778,12 +820,7 @@ function heroStats(sheetKey, headers, filtered) {
         return any ? t : null;
     };
 
-    if (sheetKey === 'percursos') {
-        const c = getViagemCols(headers);
-        let km = 0, any = false;
-        filtered.forEach(it => { const r = computeKm(c, it.row); if (r.total !== null) { km += r.total; any = true; } });
-        if (any) stats.push({ label: 'Km rodados', value: formatKm(km) });
-    } else if (sheetKey === 'abastecimentos') {
+    if (sheetKey === 'abastecimentos') {
         const l = sum(['litros', 'litro', 'qtd_litros', 'quantidade_litros']);
         const v = sum(['valor_total', 'valor', 'total', 'custo']);
         if (l !== null) stats.push({ label: 'Litros', value: dec(l, 1) });
@@ -804,22 +841,25 @@ function renderHero(sheetKey, headers, filtered) {
     return `
         <div class="fleet-hero">
             <button type="button" class="fleet-vehicle-picker" onclick="window.fleetExcelToggleVehicles()" aria-haspopup="listbox">
-                <span class="fvp-ico"><svg class="si"><use href="#i-car"/></svg></span>
+                <span class="fvp-ico${cur && cur.brand ? ' has-logo' : ''}">${cur ? Brands.brandLogoHtml(cur.brand) : '<svg class="si"><use href="#i-car"/></svg>'}</span>
                 <span class="fvp-text">
                     <span class="fvp-label">Veículo</span>
                     <span class="fvp-name">${escapeHtml(name)}</span>
                 </span>
                 <span class="fvp-chev"><svg class="si"><use href="#i-chevron-down"/></svg></span>
             </button>
-            <div class="fleet-hero-stats">
+            ${stats.length ? `<div class="fleet-hero-stats">
                 ${stats.map(s => `<div class="fleet-hero-stat"><b>${escapeHtml(s.value)}</b><span>${escapeHtml(s.label)}</span></div>`).join('')}
-            </div>
+            </div>` : ''}
             <div class="fleet-vehicle-menu ${_vehMenuOpen ? '' : 'hidden'}" id="fleet-vehicle-menu" role="listbox">
                 <button type="button" class="fleet-vehicle-option ${_vehicleKey === 'all' ? 'active' : ''}"
                         onclick="window.fleetExcelPickVehicle('all')">Todos os veículos</button>
                 ${opts.map((o, i) => `
                 <button type="button" class="fleet-vehicle-option ${o.id === _vehicleKey ? 'active' : ''}"
-                        onclick="window.fleetExcelPickVehicle(${i})">${escapeHtml(o.label)}</button>`).join('')}
+                        onclick="window.fleetExcelPickVehicle(${i})">
+                    <span class="fvo-logo${o.brand ? ' has-logo' : ''}">${Brands.brandLogoHtml(o.brand)}</span>
+                    <span class="fvo-name">${escapeHtml(o.label)}</span>
+                </button>`).join('')}
             </div>
         </div>
     `;
@@ -841,6 +881,282 @@ function pickVehicle(which) {
 function toggleChecklist(key) {
     if (_expandedChk.has(key)) _expandedChk.delete(key); else _expandedChk.add(key);
     renderActivePanel();
+}
+
+// ============================================================
+// HISTÓRICO (guia principal) — tudo junto, mais recente primeiro
+// ============================================================
+const HISTORY_SOURCES = ['viagens', 'abastecimentos', 'servicos', 'despesas', 'leituras', 'checklist'];
+const HORA_COLS = ['hora', 'horario', 'hora_saida', 'hora_da_saida', 'hora_inicio', 'hora_chegada'];
+const NO_DATE = -1e15;
+
+// Tipos do botão Adicionar da guia Histórico
+const ADD_TYPES = [
+    { abaKey: 'viagens',        label: 'Percurso' },
+    { abaKey: 'abastecimentos', label: 'Abastecimento' },
+    { abaKey: 'servicos',       label: 'Serviço' },
+    { abaKey: 'checklist',      label: 'Checklist' },
+    { abaKey: 'leituras',       label: 'Leituras' }
+];
+
+// Data + hora do registro (a hora pode estar na própria data ou numa coluna separada)
+function rowTimestamp(row, iDate, iHora) {
+    const d = iDate >= 0 ? looseDate(row[iDate]) : null;
+    if (!d) return NO_DATE;
+    let t = d.getTime();
+    const hasTime = d.getHours() !== 0 || d.getMinutes() !== 0;
+    if (!hasTime && iHora >= 0) {
+        const m = /(\d{1,2})\s*[:h]\s*(\d{2})/.exec(String(row[iHora] ?? ''));
+        if (m) t += (+m[1]) * 3600000 + (+m[2]) * 60000;
+    }
+    return t;
+}
+
+function toggleAddMenu() {
+    _addMenuOpen = !_addMenuOpen;
+    document.getElementById('fleet-add-menu')?.classList.toggle('hidden', !_addMenuOpen);
+}
+
+function addByType(abaKey) {
+    _addMenuOpen = false;
+    document.getElementById('fleet-add-menu')?.classList.add('hidden');
+    if (!ABAS[abaKey]) return;
+    insertRow(abaKey);
+}
+
+function setHistType(t) {
+    _histType = t || 'all';
+    _page = 0;
+    renderActivePanel();
+}
+
+function renderPickVehicle() {
+    const opts = getVehicleOptions();
+    return `
+        <div class="fleet-pick-vehicle">
+            <div class="fpv-head">
+                <svg class="si si-3x"><use href="#i-car"/></svg>
+                <h3>Escolha um veículo</h3>
+                <p>Os percursos aparecem quando um veículo é selecionado. Para ver tudo junto, use a guia <b>Histórico</b>.</p>
+            </div>
+            <div class="fpv-grid">
+                ${opts.map((o, i) => `
+                <button type="button" class="fpv-item" onclick="window.fleetExcelPickVehicle(${i})">
+                    <span class="fvo-logo${o.brand ? ' has-logo' : ''}">${Brands.brandLogoHtml(o.brand)}</span>
+                    <span class="fvo-name">${escapeHtml(o.label)}</span>
+                </button>`).join('')}
+            </div>
+        </div>`;
+}
+
+function renderHistoryPanel() {
+    const opt = _vehicleKey !== 'all' ? getVehicleOptions().find(o => o.id === _vehicleKey) : null;
+    const term = _searchTerm.trim().toLowerCase();
+    let items = [];
+    const counts = {};
+    let anyHeaders = false;
+
+    HISTORY_SOURCES.forEach((abaKey, order) => {
+        const aba = ABAS[abaKey];
+        const sd = _data[aba.sheetKey] || { headers: [], rows: [] };
+        const headers = sd.headers || [];
+        if (!headers.length) return;
+        anyHeaders = true;
+        const iDate = dateIndexFor(aba.sheetKey, headers);
+        const iHora = colBy(headers, HORA_COLS, false);
+
+        (sd.rows || []).forEach((row, origIdx) => {
+            if (opt && !rowMatchesVehicle(aba.sheetKey, headers, row, opt)) return;
+            if (term && !(row || []).some(c => String(c ?? '').toLowerCase().includes(term))) return;
+            counts[aba.sheetKey] = (counts[aba.sheetKey] || 0) + 1;
+            items.push({ abaKey, sheetKey: aba.sheetKey, headers, row, origIdx, order, ts: rowTimestamp(row, iDate, iHora) });
+        });
+    });
+
+    const allCount = items.length;
+    if (_histType !== 'all') items = items.filter(i => i.sheetKey === _histType);
+    items.sort((a, b) => (b.ts - a.ts) || (a.order - b.order) || (b.origIdx - a.origIdx));
+
+    const total = items.length;
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    if (_page >= totalPages) _page = 0;
+    const pageItems = items.slice(_page * PAGE_SIZE, _page * PAGE_SIZE + PAGE_SIZE);
+
+    // lista agrupada por mês
+    let listHtml = '';
+    let lastMonth = null;
+    pageItems.forEach(it => {
+        const sum = summarize(it.sheetKey, it.headers, it.row);
+        if (it.ts > NO_DATE) {
+            const d = new Date(it.ts);
+            const hasTime = d.getHours() !== 0 || d.getMinutes() !== 0;
+            sum.date = d;
+            sum.dateText = fmtBR(d) + (hasTime ? ` ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : '');
+        }
+        const month = monthTitle(sum.date);
+        if (month !== lastMonth) {
+            listHtml += `<div class="wl-month">${escapeHtml(month)}</div>`;
+            lastMonth = month;
+        }
+        listHtml += it.sheetKey === 'checklist'
+            ? renderChecklistItem(it.abaKey, it.headers, it, sum)
+            : renderWebappItem(it.abaKey, it, sum);
+    });
+
+    const chips = [`<button type="button" class="fleet-type-chip ${_histType === 'all' ? 'active' : ''}" onclick="window.fleetExcelHistType('all')">Tudo <span>${allCount}</span></button>`]
+        .concat(HISTORY_SOURCES.map(k => {
+            const sk = ABAS[k].sheetKey;
+            if (!counts[sk]) return '';
+            return `<button type="button" class="fleet-type-chip ${_histType === sk ? 'active' : ''}" onclick="window.fleetExcelHistType('${sk}')">${escapeHtml(TYPE_META[sk].label)} <span>${counts[sk]}</span></button>`;
+        })).join('');
+
+    const addMenu = ADD_TYPES.map(t => {
+        const meta = TYPE_META[ABAS[t.abaKey].sheetKey];
+        return `<button type="button" class="fleet-add-option" onclick="window.fleetExcelAddType('${t.abaKey}')">
+            <i class="wl-ico ${meta.cls}"><svg class="si"><use href="#${meta.icon}"/></svg></i><span>${escapeHtml(t.label)}</span>
+        </button>`;
+    }).join('');
+
+    const body = !anyHeaders
+        ? `<div class="fleet-empty-state"><svg class="si si-3x"><use href="#i-history"/></svg><h3>Nenhum dado ainda</h3><p>Importe a planilha da frota para ver o histórico.</p></div>`
+        : total === 0
+        ? `<div class="fleet-empty-state"><svg class="si si-3x"><use href="#i-history"/></svg><h3>Nenhum registro</h3><p>${(_searchTerm || opt || _histType !== 'all') ? 'Nada encontrado com esses filtros.' : 'Clique em <strong>Adicionar</strong> para incluir o primeiro registro.'}</p></div>`
+        : `<div class="wl-list">${listHtml}</div>`;
+
+    const pagination = (totalPages > 1 && total > 0) ? `
+        <div class="fleet-pagination">
+            <button class="btn btn-secondary btn-sm" ${_page === 0 ? 'disabled' : ''} onclick="window.fleetExcelPage(${_page - 1})">‹ Anterior</button>
+            <span>Página <strong>${_page + 1}</strong> de ${totalPages}</span>
+            <button class="btn btn-secondary btn-sm" ${_page >= totalPages - 1 ? 'disabled' : ''} onclick="window.fleetExcelPage(${_page + 1})">Próxima ›</button>
+        </div>` : '';
+
+    const cardHtml = `
+        <div class="card card-elevated">
+            <div class="card-header">
+                <div class="card-header-title">
+                    <svg class="si si-fw"><use href="#i-history"/></svg>
+                    <h2>Histórico</h2>
+                </div>
+                <div class="action-buttons fleet-toolbar">
+                    <div class="fleet-add-wrap">
+                        <button type="button" class="btn btn-success btn-sm" onclick="window.fleetExcelToggleAdd()" aria-haspopup="menu">
+                            <svg class="si"><use href="#i-plus-circle"/></svg> Adicionar <svg class="si"><use href="#i-chevron-down"/></svg>
+                        </button>
+                        <div class="fleet-add-menu ${_addMenuOpen ? '' : 'hidden'}" id="fleet-add-menu" role="menu">${addMenu}</div>
+                    </div>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="filter-bar">
+                    <div class="filter-search">
+                        <svg class="si si-fw"><use href="#i-search"/></svg>
+                        <input type="text" id="fleet-search-input" class="form-control" placeholder="Pesquisar no histórico..."
+                               value="${escapeHtml(_searchTerm)}" oninput="window.fleetExcelSearch(this.value)">
+                    </div>
+                </div>
+                <div class="fleet-type-chips">${chips}</div>
+                ${body}
+                ${pagination}
+            </div>
+        </div>`;
+
+    return `
+        <div class="fleet-split">
+            <div class="fleet-split-main">${renderHero('historico', [], [])}${cardHtml}</div>
+            <aside class="fleet-split-side card card-elevated" id="fleet-reminders-panel"></aside>
+        </div>`;
+}
+
+// ============================================================
+// ADICIONAR — veículo escolhido e pergunta do último odômetro (igual ao webapp)
+// ============================================================
+function lastOdometerFor(rawVehicle) {
+    const n = normKey(rawVehicle);
+    const sd = _data.percursos;
+    if (!n || !sd || !sd.headers?.length) return 0;
+
+    const headers = sd.headers;
+    const c = getViagemCols(headers);
+    const iVeh = colBy(headers, VEH_COL_ALIASES, false);
+    const iFin = c.odometro_final;
+    if (iVeh < 0 || iFin < 0) return 0;
+
+    const opt = getVehicleOptions().find(o => keysMatch(o.keys, n));
+    const iDate = dateIndexFor('percursos', headers);
+    const iHora = colBy(headers, HORA_COLS, false);
+
+    let best = null;
+    (sd.rows || []).forEach((row, idx) => {
+        const cell = normKey(row[iVeh]);
+        const match = opt ? keysMatch(opt.keys, cell) : cell === n;
+        if (!match) return;
+        const fim = parseNumeric(row[iFin]);
+        if (!(fim > 0)) return;
+        const ts = rowTimestamp(row, iDate, iHora);
+        if (!best || ts > best.ts || (ts === best.ts && idx > best.idx)) best = { ts, idx, fim };
+    });
+    return best ? best.fim : 0;
+}
+
+function askLastOdometer(iIni, iVeh) {
+    const fields = document.getElementById('fleet-crud-fields');
+    if (!fields) return;
+    fields.querySelector('.odo-ask')?.remove();
+
+    const ini = document.getElementById(`fleet-field-${iIni}`);
+    if (!ini || String(ini.value).trim() !== '') return;     // só pergunta com o campo vazio
+
+    const raw = iVeh >= 0 ? document.getElementById(`fleet-field-${iVeh}`)?.value : '';
+    const last = lastOdometerFor(raw);
+    if (!last) return;
+
+    const box = document.createElement('div');
+    box.className = 'form-group odo-ask';
+    box.innerHTML = `
+        <div class="odo-ask-text">Usar o odômetro final da última viagem (<strong>${escapeHtml(dec(last, 1))} km</strong>) como odômetro inicial desta nova viagem?</div>
+        <div class="odo-ask-btns">
+            <button type="button" class="btn btn-primary btn-sm" data-odo="yes">Sim, usar</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-odo="no">Não, digitar</button>
+        </div>`;
+    ini.closest('.form-group')?.before(box);
+
+    box.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-odo]');
+        if (!b) return;
+        if (b.dataset.odo === 'yes') {
+            ini.value = String(last);
+            ini.dispatchEvent(new Event('input', { bubbles: true }));
+        } else {
+            ini.focus();
+        }
+        box.remove();
+    });
+}
+
+function setupAddForm(aba, headers) {
+    const iVeh = colBy(headers, VEH_COL_ALIASES, false);
+    const vInput = iVeh >= 0 ? document.getElementById(`fleet-field-${iVeh}`) : null;
+
+    if (vInput) {
+        // escolher o veículo na lista (ou digitar): lista de nomes com a placa de apoio
+        const opts = getVehicleOptions();
+        const dl = document.createElement('datalist');
+        dl.id = 'fleet-vehicle-list';
+        dl.innerHTML = opts.map(o => `<option value="${escapeHtml(o.plate || o.label)}" label="${escapeHtml(o.label)}"></option>`).join('');
+        vInput.setAttribute('list', 'fleet-vehicle-list');
+        vInput.insertAdjacentElement('afterend', dl);
+
+        const cur = _vehicleKey !== 'all' ? opts.find(o => o.id === _vehicleKey) : null;
+        if (cur && !String(vInput.value).trim()) vInput.value = cur.plate || cur.label;
+    }
+
+    if (aba.sheetKey !== 'percursos') return;
+    const iIni = getViagemCols(headers).odometro_inicial;
+    if (iIni < 0) return;
+
+    const ask = () => askLastOdometer(iIni, iVeh);
+    vInput?.addEventListener('change', ask);     // trocou de veículo: pergunta de novo
+    ask();
 }
 
 function renderDataPanel(key, aba) {
@@ -904,6 +1220,9 @@ function renderDataPanel(key, aba) {
     const sortOptions = headers.map((h, i) =>
         `<option value="${i}" ${_sortCol === i ? 'selected' : ''}>${escapeHtml(h) || '(sem nome)'}</option>`
     ).join('');
+
+    // Percursos só mostra os dados quando um veículo específico está escolhido
+    const needsVehicle = key === 'viagens' && _vehicleKey === 'all' && getVehicleOptions().length > 0;
 
     const sortActive = _sortCol >= 0;
     const sortDirLabel = _sortDir === 1 ? '↑ Asc' : '↓ Desc';
@@ -976,6 +1295,8 @@ function renderDataPanel(key, aba) {
                         <h3>Nenhum dado em "${escapeHtml(aba.sheetName)}"</h3>
                         <p>Importe um arquivo Excel para começar.</p>
                        </div>`
+                    : needsVehicle
+                    ? renderPickVehicle()
                     : total === 0
                     ? `<div class="fleet-empty-state">
                         <svg class="si si-3x"><use href="#${aba.icon}"/></svg>
@@ -992,7 +1313,7 @@ function renderDataPanel(key, aba) {
                         <button class="btn btn-secondary btn-sm"
                                 ${_page === 0 ? 'disabled' : ''}
                                 onclick="window.fleetExcelPage(${_page - 1})">‹ Anterior</button>
-                        <span>Página <strong>${_page + 1}</strong> de ${totalPages} · ${total} registro(s)</span>
+                        <span>Página <strong>${_page + 1}</strong> de ${totalPages}</span>
                         <button class="btn btn-secondary btn-sm"
                                 ${_page >= totalPages - 1 ? 'disabled' : ''}
                                 onclick="window.fleetExcelPage(${_page + 1})">Próxima ›</button>
@@ -1390,6 +1711,7 @@ function openCrudModal(mode, abaKey, index) {
         form.dataset.bound = 'true';
         form.addEventListener('submit', handleCrudSubmit);
     }
+    if (mode === 'incluir') setupAddForm(aba, headers);
     openModalSafe('fleet-crud-modal');
 }
 
