@@ -1443,7 +1443,11 @@ textarea.form-control { resize: vertical; min-height: 70px; line-height: 1.5; }
    22. ÁREA — TELA DE SELEÇÃO
    ============================================================ */
 #area-select-modal.area-select-overlay {
-    background: linear-gradient(135deg, #1e3a5f 0%, #2471a3 55%, #1a5276 100%) !important;
+    background: linear-gradient(180deg, #f7f9fc 0%, #e9eff7 100%) !important;
+    background:
+        radial-gradient(900px 520px at 10% 6%, color-mix(in srgb, var(--color-primary) 16%, transparent), transparent 62%),
+        radial-gradient(820px 500px at 92% 94%, rgba(214, 137, 16, 0.14), transparent 62%),
+        linear-gradient(180deg, #f7f9fc 0%, #e9eff7 100%) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
 }
@@ -1453,8 +1457,8 @@ textarea.form-control { resize: vertical; min-height: 70px; line-height: 1.5; }
     width: 92% !important;
     border-radius: 10px !important;
     overflow: hidden !important;
-    box-shadow: 0 24px 60px rgba(0,0,0,0.45) !important;
-    border: none !important;
+    box-shadow: 0 24px 60px rgba(30, 58, 95, 0.14), 0 2px 6px rgba(30, 58, 95, 0.06) !important;
+    border: 1px solid #e3e9f1 !important;
     animation: none !important;
     transition: none !important;
 }
@@ -4855,3 +4859,259 @@ body.dark-theme .theme-switch-row { border-top-color: #3a3a3a; }
 .pres-table th:first-child, .pres-table td:first-child { text-align: left; }
 .pres-table td { padding: 0.9cqw 1.2cqw; text-align: right; border-bottom: 1px solid #DDE3EA; }
 .pres-table tbody tr:nth-child(even) td { background: #EEF2F6; }
+
+
+/* ============================================================
+   SELETOR DE ÁREA — fundo claro (v2)
+   ============================================================ */
+#area-select-modal .area-select-header-v2 { position: relative; }
+#area-select-modal .area-select-header-v2::before {
+    content: "";
+    position: absolute;
+    left: 0; right: 0; top: 0;
+    height: 4px;
+    background: var(--accent-bg);
+}
+#area-select-modal .area-select-modal-custom { max-width: 760px !important; }
+#area-select-modal .area-card-v2 { background: #fff; }
+#area-select-modal .area-select-footer-v2 { color: #64748b; }
+
+body.dark-theme #area-select-modal.area-select-overlay {
+    background:
+        radial-gradient(900px 520px at 10% 6%, color-mix(in srgb, var(--color-primary) 22%, transparent), transparent 62%),
+        linear-gradient(180deg, #12171d 0%, #1b222b 100%) !important;
+}
+body.dark-theme #area-select-modal .area-select-modal-custom { background: #222a33 !important; border-color: #313b47 !important; }
+body.dark-theme #area-select-modal .area-select-header-v2,
+body.dark-theme #area-select-modal .area-select-body-v2 { background: #222a33; border-color: #313b47; }
+body.dark-theme #area-select-modal .area-select-header-v2 h2,
+body.dark-theme #area-select-modal .area-select-brand-v2,
+body.dark-theme #area-select-modal .area-card-title-v2 h3 { color: #f1f5f9; }
+body.dark-theme #area-select-modal .area-select-header-v2 p,
+body.dark-theme #area-select-modal .area-card-title-v2 span,
+body.dark-theme #area-select-modal .area-select-footer-v2 { color: #a9b4c2; }
+body.dark-theme #area-select-modal .area-card-v2 { background: #2a333e; border-color: #3a4655; }
+
+
+/* ============================================================
+   LOGO DA MARCA DO VEÍCULO (igual ao webapp)
+   ============================================================ */
+.brand-logo { width: 26px; height: 26px; object-fit: contain; display: block; }
+.brand-fallback { display: flex; }
+.fvp-ico.has-logo { background: #fff; border: 1px solid #e3e8ee; }
+.fvp-ico .brand-logo { width: 28px; height: 28px; }
+.fleet-vehicle-option { display: flex; align-items: center; gap: 10px; }
+.fvo-logo {
+    flex: 0 0 auto;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: var(--color-primary-light);
+    color: var(--color-primary-dark);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.fvo-logo.has-logo { background: #fff; border: 1px solid #e3e8ee; }
+.fvo-logo .brand-logo { width: 22px; height: 22px; }
+.fvo-logo .si { width: 18px; height: 18px; }
+.fvo-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.dark-theme .fvo-logo.has-logo, body.dark-theme .fvp-ico.has-logo { background: #fff; border-color: #3a3a3a; }
+
+
+/* ============================================================
+   RELATÓRIO DA FROTA (modelo único)
+   ============================================================ */
+.fr-filters { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--color-gray-200); }
+.fr-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.fr-chip {
+    padding: 6px 14px;
+    border: 1.5px solid var(--color-gray-200);
+    border-radius: 999px;
+    background: #fff;
+    color: var(--color-gray-700);
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.fr-chip:hover { border-color: var(--color-primary); color: var(--color-primary-dark); }
+.fr-chip.active { background: var(--accent-bg); border-color: transparent; color: #fff; }
+.fr-filter-row { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: flex-end; }
+.fr-filter-row .form-group { margin: 0; }
+.fr-dates { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fr-dates label { margin: 0; font-size: 0.8rem; }
+.fr-dates .form-control { width: auto; }
+.fr-vehicle { min-width: 240px; }
+
+/* A "folha" do relatório é sempre clara (igual ao PDF), mesmo no tema escuro */
+.fr-page { background: #fff; color: #1f2d3a; border: 1px solid #e3e8ee; border-radius: 12px; padding: 22px 24px; }
+.fr-doc-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding-bottom: 12px; margin-bottom: 8px; border-bottom: 3px solid var(--color-primary); }
+.fr-doc-head h3 { margin: 0; font-size: 1.35rem; color: #1f2d3a; }
+.fr-doc-head p { margin: 2px 0 0; color: #5f6f7f; font-size: 0.9rem; }
+.fr-doc-head small { color: #8b97a4; }
+
+.fr-section { margin-top: 20px; }
+.fr-section h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 1rem; color: #1f2d3a; }
+.fr-section h4 span {
+    width: 22px; height: 22px; border-radius: 50%;
+    background: var(--color-primary); color: #fff;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 0.72rem; font-weight: 800;
+}
+.fr-written { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; line-height: 1.55; font-size: 0.92rem; }
+.fr-muted { color: #8b97a4; font-size: 0.88rem; }
+
+.fr-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.fr-kpi { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid #e3e8ee; border-radius: 10px; background: #f8fafc; }
+.fr-kpi.is-main { background: var(--color-primary-light); border-color: transparent; }
+.fr-kpi-label { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #6b7a89; }
+.fr-kpi-value { font-size: 1.12rem; color: #1f2d3a; line-height: 1.2; word-break: break-word; }
+.fr-kpi-sub { font-size: 0.72rem; color: #8b97a4; }
+
+.fr-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.fr-chart { margin: 0; padding: 12px; border: 1px solid #e3e8ee; border-radius: 10px; background: #fff; }
+.fr-chart.fr-wide { grid-column: 1 / -1; }
+.fr-chart figcaption { margin-bottom: 8px; font-size: 0.82rem; font-weight: 700; color: #33414f; }
+.fr-canvas { position: relative; height: 240px; }
+.fr-wide .fr-canvas { height: 260px; }
+.fr-chart-empty { height: 100%; display: flex; align-items: center; justify-content: center; text-align: center; color: #8b97a4; font-size: 0.85rem; padding: 0 12px; }
+
+.fr-table-wrap { overflow-x: auto; }
+.fr-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+.fr-table th { padding: 8px 10px; background: #f1f5f9; color: #4a5a6a; text-align: right; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.4px; white-space: nowrap; }
+.fr-table td { padding: 8px 10px; text-align: right; border-bottom: 1px solid #edf1f5; color: #1f2d3a; white-space: nowrap; }
+.fr-table th:nth-child(2), .fr-table td:nth-child(2) { text-align: left; }
+.fr-table th:first-child, .fr-table td:first-child { text-align: left; }
+.fr-table tbody tr:nth-child(even) td { background: #fafbfd; }
+.fr-veh { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.fr-logo { width: 24px; height: 24px; border-radius: 7px; background: #fff; border: 1px solid #e3e8ee; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.fr-logo .brand-logo { width: 16px; height: 16px; }
+
+.fr-attention { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.fr-attention li { padding: 9px 12px; border-radius: 8px; border-left: 4px solid #3498db; background: #f3f8fc; font-size: 0.9rem; line-height: 1.45; }
+.fr-attention li.warn { border-left-color: #d68910; background: #fdf6e8; }
+.fr-attention li.bad { border-left-color: #c0392b; background: #fdf0ee; }
+.fr-attention li.ok { border-left-color: #27ae60; background: #eef8f2; }
+
+/* Durante a geração do PDF */
+.fr-page.fr-pdf-mode { border: none; border-radius: 0; padding: 0; }
+
+@media (max-width: 1100px) { .fr-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) {
+    .fr-page { padding: 14px; }
+    .fr-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .fr-charts { grid-template-columns: 1fr; }
+    .fr-canvas, .fr-wide .fr-canvas { height: 220px; }
+    .fr-vehicle { min-width: 100%; }
+}
+@media print { .fr-page { border: none; } }
+
+/* ============================================================
+   CONFIGURAÇÕES — GUIAS VISÍVEIS POR PERFIL
+   ============================================================ */
+.tv-targets { margin-bottom: 12px; }
+.tv-note { margin: 0 0 12px; font-size: 0.82rem; color: var(--color-gray-600); line-height: 1.45; }
+.tv-saved-by { margin-top: 10px; font-size: 0.74rem; color: var(--color-gray-600); }
+
+
+/* ============================================================
+   FROTA — HISTÓRICO, ADICIONAR (5 tipos) E ESCOLHA DE VEÍCULO
+   ============================================================ */
+.fleet-add-wrap { position: relative; }
+.fleet-add-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 70;
+    min-width: 220px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    background: #fff;
+    border: 1px solid #e3e8ee;
+    border-radius: 12px;
+    box-shadow: 0 12px 30px rgba(15, 25, 40, 0.2);
+}
+.fleet-add-option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 9px;
+    background: transparent;
+    color: #24323f;
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+.fleet-add-option:hover { background: var(--color-gray-50); }
+.fleet-add-option .wl-ico { width: 32px; height: 32px; }
+.fleet-add-option .wl-ico .si { width: 16px; height: 16px; }
+
+.fleet-type-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+.fleet-type-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border: 1.5px solid var(--color-gray-200);
+    border-radius: 999px;
+    background: #fff;
+    color: var(--color-gray-700);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.fleet-type-chip span { padding: 0 6px; border-radius: 999px; background: var(--color-gray-100); font-size: 0.7rem; font-weight: 800; }
+.fleet-type-chip:hover { border-color: var(--color-primary); }
+.fleet-type-chip.active { background: var(--accent-bg); border-color: transparent; color: #fff; }
+.fleet-type-chip.active span { background: rgba(255, 255, 255, 0.25); color: #fff; }
+
+/* Percursos: pede para escolher o veículo */
+.fleet-pick-vehicle { padding: 8px 0 4px; }
+.fpv-head { text-align: center; padding: 10px 12px 18px; color: var(--color-gray-600); }
+.fpv-head .si { color: var(--color-primary); margin-bottom: 6px; }
+.fpv-head h3 { margin: 0 0 4px; font-size: 1.1rem; color: var(--color-secondary); }
+.fpv-head p { margin: 0; font-size: 0.88rem; }
+.fpv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.fpv-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1.5px solid #e3e8ee;
+    border-radius: 12px;
+    background: #fff;
+    color: #24323f;
+    font-weight: 700;
+    font-size: 0.92rem;
+    text-align: left;
+    cursor: pointer;
+}
+.fpv-item:hover { border-color: var(--color-primary); background: var(--color-primary-light); }
+
+/* Pergunta do último odômetro (igual ao webapp) */
+.odo-ask {
+    grid-column: 1 / -1;
+    padding: 12px;
+    margin-bottom: 4px;
+    border: 1px solid var(--color-primary);
+    border-radius: 12px;
+    background: var(--color-primary-light);
+}
+.odo-ask-text { margin-bottom: 10px; font-size: 0.9rem; line-height: 1.4; color: #24323f; }
+.odo-ask-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+
+body.dark-theme .fleet-add-menu { background: #2a2a2a; border-color: #3a3a3a; }
+body.dark-theme .fleet-add-option { color: #e0e0e0; }
+body.dark-theme .fleet-add-option:hover { background: #333; }
+body.dark-theme .fleet-type-chip { background: #2a2a2a; border-color: #3a3a3a; color: #ccc; }
+body.dark-theme .fleet-type-chip span { background: #3a3a3a; }
+body.dark-theme .fpv-item { background: #2a2a2a; border-color: #3a3a3a; color: #e0e0e0; }
+body.dark-theme .fpv-item:hover { background: #333; }
+body.dark-theme .fpv-head h3 { color: #e0e0e0; }
+body.dark-theme .odo-ask { background: #2a3440; }
+body.dark-theme .odo-ask-text { color: #e0e0e0; }
