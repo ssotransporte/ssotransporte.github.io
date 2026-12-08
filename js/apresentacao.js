@@ -1,15 +1,19 @@
 // ============================================================
-// SSOT - APRESENTAÇÃO (v1.0)
-// Gera uma apresentação de slides (.pptx) com os números do SSOT:
-//   capa · texto · total de solicitações · solicitações por mês/semana ·
-//   atendidas × recusadas · destinos · setores · RESUMO DA FROTA · km por veículo ·
-//   rotas · abastecimentos · custos · ranking de veículos · encerramento
+// SSOT - APRESENTAÇÃO (v2.0 · modelo HSF)
+// Gera uma apresentação de slides (.pptx) com os números do SSOT,
+// montada em cima do arquivo MODELO_HSF.pptx:
+//   slides 1 a 3 (modelo) · DADOS A PARTIR DO SLIDE 4 · "Obrigado" (modelo)
+//
+// Slides de dados: texto · total de solicitações · solicitações por mês/semana ·
+// atendidas × recusadas · destinos · setores · RESUMO DA FROTA · km por veículo ·
+// rotas · abastecimentos · custos · ranking de veículos
 //
 // - Dados de solicitações: Requests.getRequests() (tempo real)
 // - Dados da Frota: nó "fleet" do Firebase (Percursos, Abastecimentos,
 //   Serviços, Despesas e Veículos)
-// - Pré-visualização em HTML + exportação nativa com PptxGenJS
-//   (gráficos editáveis dentro do PowerPoint)
+// - Pré-visualização em HTML de TODOS os slides (clique para ampliar e navegar)
+//   + exportação com PptxGenJS (gráficos editáveis)
+//   encaixada no modelo pelo apresentacao-modelo.js
 // ============================================================
 
 import {
@@ -21,6 +25,7 @@ import { sstAlert } from './dialogs.js';
 import { addHistory } from './history.js';
 import { getRequests } from './requests.js';
 import { APP_VERSION } from './config.js';
+import { buildFromTemplate, fetchTemplate, loadJSZip } from './apresentacao-modelo.js';
 
 // ============================================================
 // CONSTANTES
@@ -28,14 +33,19 @@ import { APP_VERSION } from './config.js';
 const ATENDIDAS = ['aprovada', 'em-andamento', 'concluida'];
 const MESES_CURTOS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 
+// Cores combinando com o modelo HSF (marrom, vermelho da barra, creme)
 const COLOR = {
-    navy: '1E3A5F', blue: '3498DB', green: '27AE60', red: 'C0392B',
-    amber: 'D68910', gray: '95A5A6', teal: '1ABC9C', purple: '9B59B6',
-    text: '2C3E50', muted: '7F8C8D', light: 'F4F7FA', white: 'FFFFFF', line: 'DDE3EA'
+    navy: '3C1810', blue: '2F6FB5', green: '2E9E5B', red: 'C0504D',
+    amber: 'E8A317', gray: '95A5A6', teal: '1F9E94', purple: '8E5BA6',
+    text: '3C1810', muted: '8A7466', light: 'FFF8E8', white: 'FFFFFF', line: 'E6D8C3'
 };
-const BAR_PALETTE = [COLOR.blue, COLOR.teal, COLOR.green, COLOR.amber, COLOR.purple, COLOR.navy, COLOR.red, COLOR.gray];
+const BAR_PALETTE = [COLOR.red, COLOR.amber, COLOR.green, COLOR.blue, COLOR.purple, COLOR.navy, COLOR.teal, COLOR.gray];
 
-const DEFAULT_TITLE = 'SSOT — Transporte em números';
+// Imagens de prévia dos slides do modelo (ficam na mesma pasta do index.html)
+const PREVIEW_DIR = '';
+let _firstDataId = null;
+
+const DEFAULT_TITLE = 'Transporte HSF';
 const DEFAULT_SUBTITLE = 'Sistema de Solicitações e Operações de Transporte';
 const DEFAULT_TEXT =
     'O SSOT reúne em um só lugar o pedido, a aprovação e o acompanhamento das viagens, ' +
@@ -561,7 +571,9 @@ function buildSlides() {
     const serieLabel = stats.series.mode === 'semana' ? 'por semana' : 'por mês';
 
     _slides = [
-        { id: 'capa', label: 'Capa', type: 'cover' },
+        { id: 'modelo1', label: 'Capa (modelo)', type: 'tpl', n: 1 },
+        { id: 'modelo2', label: 'Missão, visão e valores (modelo)', type: 'tpl', n: 2 },
+        { id: 'modelo3', label: 'Mapa estratégico (modelo)', type: 'tpl', n: 3 },
         { id: 'texto', label: 'Apresentação (texto)', type: 'text' },
         { id: 'total', label: 'Total de solicitações', type: 'total', empty: noData },
         { id: 'periodo', label: `Solicitações ${serieLabel}`, type: 'series', empty: noData || !stats.series.values.length },
@@ -574,7 +586,7 @@ function buildSlides() {
         { id: 'abastecimento', label: 'Abastecimentos', type: 'abast', empty: !fleet.available || fleet.abast.count === 0 },
         { id: 'custos', label: 'Custos da frota', type: 'custos', empty: !fleet.available || fleet.custos.total <= 0 },
         { id: 'ranking', label: 'Ranking de veículos', type: 'ranking', empty: !fleet.available || !fleet.ranking.length },
-        { id: 'fim', label: 'Encerramento', type: 'end' }
+        { id: 'fim', label: 'Encerramento (modelo)', type: 'tpl', n: 13 }
     ];
 }
 
@@ -608,24 +620,26 @@ function emptyHtml(msg) {
     return `<div class="pres-empty">${escapeHtml(msg)}</div>`;
 }
 
-function previewSlideHtml(s) {
+function previewSlideHtmlInner(s) {
     const { stats, km, fleet, texts, range, generatedAt } = _ctx;
     const shell = (title, body) => `<div class="pres-slide"><div class="pres-head">${escapeHtml(title)}</div>${body}</div>`;
     const noData = (title, msg) => shell(title, `<div class="pres-body">${emptyHtml(msg)}</div>`);
 
     switch (s.type) {
-        case 'cover':
-            return `<div class="pres-slide pres-slide--dark">
-                <div class="pres-cover-bar"></div>
-                <div class="pres-cover-title">${escapeHtml(texts.title)}</div>
-                <div class="pres-cover-sub">${escapeHtml(texts.subtitle)}</div>
-                <div class="pres-cover-period">${escapeHtml(range.label)}</div>
+        case 'tpl': {
+            const title = s.n === 1
+                ? `<div class="pres-tpl-title">${escapeHtml(texts.title)}</div>` : '';
+            return `<div class="pres-slide pres-slide--tpl">
+                <span class="pres-tpl-fallback">Slide ${s.n} do modelo</span>
+                <img class="pres-tpl-img" src="${PREVIEW_DIR}previa-modelo-${s.n}.jpg" alt="" draggable="false" onerror="this.style.display='none'">
+                ${title}
             </div>`;
+        }
 
         case 'text':
             return `<div class="pres-slide">
                 <div class="pres-head">Apresentação</div>
-                <div class="pres-body pres-body--text">${escapeHtml(texts.text).replace(/\n/g, '<br>')}</div>
+                <div class="pres-body pres-body--text"><b>${escapeHtml(texts.subtitle)}</b><br>${escapeHtml(texts.text).replace(/\n/g, '<br>')}</div>
             </div>`;
 
         case 'total':
@@ -754,18 +768,28 @@ function previewSlideHtml(s) {
                 <tbody>${rowsHtml}</tbody></table></div>`);
         }
 
-        case 'end':
-            return `<div class="pres-slide pres-slide--dark pres-slide--center">
-                <div class="pres-cover-title">Obrigado</div>
-                <div class="pres-cover-sub">Gerado pelo SSOT em ${escapeHtml(formatDate(generatedAt))}</div>
-            </div>`;
     }
     return '';
+}
+
+// Slides de dados: acrescenta logo, rodapé e o fundo creme do primeiro slide (como no modelo)
+function previewSlideHtml(s) {
+    const html = previewSlideHtmlInner(s);
+    if (s.type === 'tpl' || !_ctx) return html;
+    const cream = s.id === _firstDataId ? ' pres-slide--cream' : '';
+    const extra = `<span class="pres-foot">${escapeHtml(_ctx.range.label)}</span>` +
+        `<img class="pres-logo" src="${PREVIEW_DIR}previa-logo.png" alt="" draggable="false" onerror="this.style.display='none'">`;
+    return html
+        .replace('<div class="pres-slide">', `<div class="pres-slide${cream}">`)
+        .replace(/<\/div>\s*$/, extra + '</div>');
 }
 
 function renderPreview() {
     const box = document.getElementById('pres-preview');
     if (!box || !_ctx) return;
+
+    const firstData = _slides.find(x => x.type !== 'tpl' && isIncluded(x));
+    _firstDataId = firstData ? firstData.id : null;
 
     box.innerHTML = _slides.map((s, i) => {
         const on = isIncluded(s);
@@ -777,7 +801,7 @@ function renderPreview() {
                 <span class="pres-card-label">${escapeHtml(s.label)}</span>
                 ${s.empty ? '<span class="pres-card-flag">sem dados</span>' : ''}
             </label>
-            <div class="pres-stage">${previewSlideHtml(s)}</div>
+            <div class="pres-stage" data-pres-open="${i}" title="Clique para ampliar">${previewSlideHtml(s)}</div>
         </div>`;
     }).join('');
 
@@ -794,20 +818,50 @@ function rebuild() {
 }
 
 // ============================================================
-// EXPORTAÇÃO — POWERPOINT (PptxGenJS)
+// EXPORTAÇÃO — POWERPOINT (modelo HSF + PptxGenJS)
 // ============================================================
-function pptxHeader(pptx, slide, title) {
-    slide.background = { color: COLOR.light };
-    slide.addShape(pptx.shapes.RECTANGLE, { x: 0, y: 0, w: 13.333, h: 1.0, fill: { color: COLOR.navy }, line: { color: COLOR.navy } });
-    slide.addShape(pptx.shapes.RECTANGLE, { x: 0, y: 1.0, w: 13.333, h: 0.06, fill: { color: COLOR.blue }, line: { color: COLOR.blue } });
-    slide.addText(title, { x: 0.6, y: 0.15, w: 10.6, h: 0.7, fontFace: 'Calibri', fontSize: 28, bold: true, color: COLOR.white, valign: 'middle' });
-    slide.addText('SSOT', { x: 11.4, y: 0.15, w: 1.4, h: 0.7, fontFace: 'Calibri', fontSize: 18, bold: true, color: '9CC3E6', align: 'right', valign: 'middle' });
-    slide.addText(_ctx.range.label, { x: 0.6, y: 6.95, w: 8, h: 0.35, fontFace: 'Calibri', fontSize: 11, color: COLOR.muted });
-    slide.slideNumber = { x: 12.3, y: 6.95, w: 0.6, h: 0.35, fontFace: 'Calibri', fontSize: 11, color: COLOR.muted, align: 'right' };
+// O modelo tem 20" × 11,25". Os slides foram desenhados numa grade de
+// 13,33" × 7,5" e tudo (posição, tamanho, letra) é multiplicado por K.
+const K = 1.5;
+const SCALE_KEYS = ['x', 'y', 'w', 'h', 'rectRadius', 'rowH', 'paraSpaceAfter', 'paraSpaceBefore'];
+const FONT_KEYS = ['fontSize', 'dataLabelFontSize', 'catAxisLabelFontSize', 'valAxisLabelFontSize'];
+
+function sx(o) {
+    const r = { ...o };
+    SCALE_KEYS.forEach(k => { if (typeof r[k] === 'number') r[k] *= K; });
+    FONT_KEYS.forEach(k => { if (typeof r[k] === 'number') r[k] *= K; });
+    if (Array.isArray(r.colW)) r.colW = r.colW.map(v => v * K);
+    if (r.line && typeof r.line.width === 'number') r.line = { ...r.line, width: r.line.width * K };
+    if (r.border && typeof r.border.pt === 'number') r.border = { ...r.border, pt: r.border.pt * K };
+    return r;
 }
 
-function pptxNoData(slide, msg) {
-    slide.addText(msg, { x: 1, y: 2.8, w: 11.3, h: 1.2, fontFace: 'Calibri', fontSize: 22, color: COLOR.muted, align: 'center', valign: 'middle' });
+// Área livre do slide (grade 13,33" × 7,5"): entre as laterais da barra de título,
+// abaixo dela e acima do rodapé. O logo do modelo fica no canto inferior direito.
+const AREA = { x: 1.35, w: 10.78, top: 1.5, bottom: 6.25 };
+
+function put(slide, text, o) {
+    slide.addText(text, { isTextBox: true, fontFace: 'Calibri', ...sx(o) });
+}
+
+function box(pptx, slide, type, o) {
+    slide.addShape(pptx.shapes[type], sx(o));
+}
+
+function noDataSlide(slide, msg) {
+    put(slide, msg, { x: AREA.x, y: 2.8, w: AREA.w, h: 1.2, fontSize: 22, color: COLOR.muted, align: 'center', valign: 'middle' });
+}
+
+function footerRange(slide) {
+    put(slide, _ctx.range.label, { x: AREA.x, y: 6.72, w: 6, h: 0.3, fontSize: 11, color: COLOR.muted });
+}
+
+// Cartão com faixa colorida, valor e legenda
+function statCard(pptx, slide, x, y, w, h, value, label, color, sizes = {}) {
+    box(pptx, slide, 'ROUNDED_RECTANGLE', { x, y, w, h, rectRadius: 0.12, fill: { color: COLOR.white }, line: { color: COLOR.line, width: 1 } });
+    box(pptx, slide, 'RECTANGLE', { x, y: y + h * 0.14, w: 0.08, h: h * 0.72, fill: { color }, line: { color } });
+    put(slide, value, { x: x + 0.25, y: y + h * 0.1, w: w - 0.4, h: h * 0.52, fontSize: sizes.v || 38, bold: true, color, valign: 'middle', fit: 'shrink' });
+    put(slide, label, { x: x + 0.25, y: y + h * 0.64, w: w - 0.4, h: h * 0.3, fontSize: sizes.l || 16, color: COLOR.text, valign: 'middle' });
 }
 
 function pptxBarChart(pptx, slide, labels, values, opts = {}) {
@@ -819,8 +873,8 @@ function pptxBarChart(pptx, slide, labels, values, opts = {}) {
         ? labels.map((_, i) => BAR_PALETTE[i % BAR_PALETTE.length]).reverse()
         : labels.map((_, i) => BAR_PALETTE[i % BAR_PALETTE.length]);
 
-    slide.addChart(pptx.charts.BAR, [{ name: opts.name || 'Total', labels: L, values: V }], {
-        x: opts.x ?? 0.6, y: opts.y ?? 1.5, w: opts.w ?? 12.1, h: opts.h ?? 5.2,
+    slide.addChart(pptx.charts.BAR, [{ name: opts.name || 'Total', labels: L, values: V }], sx({
+        x: opts.x ?? AREA.x, y: opts.y ?? AREA.top, w: opts.w ?? AREA.w, h: opts.h ?? 4.7,
         barDir: horizontal ? 'bar' : 'col',
         barGapWidthPct: 45,
         chartColors: colors,
@@ -830,6 +884,7 @@ function pptxBarChart(pptx, slide, labels, values, opts = {}) {
         dataLabelFontSize: 14,
         dataLabelFontBold: true,
         dataLabelColor: COLOR.text,
+        dataLabelFontFace: 'Calibri',
         dataLabelFormatCode: opts.format || '#,##0',
         catAxisLabelFontSize: 14,
         catAxisLabelColor: COLOR.text,
@@ -838,115 +893,118 @@ function pptxBarChart(pptx, slide, labels, values, opts = {}) {
         valAxisLabelFontSize: 11,
         valGridLine: { style: 'none' },
         catGridLine: { style: 'none' }
-    });
+    }));
 }
 
-function addPptxSlide(pptx, s) {
-    const { stats, km, fleet, texts, range, generatedAt } = _ctx;
-    const slide = pptx.addSlide();
+function pptxDoughnut(pptx, slide, name, rows) {
+    slide.addChart(pptx.charts.DOUGHNUT, [{
+        name,
+        labels: rows.map(r => r.label),
+        values: rows.map(r => Math.round(r.value * 100) / 100)
+    }], sx({
+        x: AREA.x, y: AREA.top, w: 5.0, h: 4.7,
+        holeSize: 58,
+        chartColors: rows.map(r => r.color.replace('#', '')),
+        showLegend: false,
+        showTitle: false,
+        showPercent: true,
+        showValue: false,
+        showLabel: false,
+        dataLabelColor: COLOR.white,
+        dataLabelFontSize: 16,
+        dataLabelFontBold: true,
+        dataLabelFontFace: 'Calibri'
+    }));
+}
+
+// Título de cada slide de dados (vai na barra vermelha do modelo)
+function slideTitle(s) {
+    switch (s.type) {
+        case 'text': return 'Apresentação';
+        case 'total': return 'Total de solicitações';
+        case 'series': return capitalize(s.label);
+        case 'status': return 'Atendidas × recusadas';
+        case 'top': return s.key === 'destinos' ? 'Principais destinos' : 'Principais setores';
+        case 'km': return 'Km total por veículo';
+        case 'frota': return 'Resumo da frota';
+        case 'rotas': return 'Destinos mais frequentes';
+        case 'abast': return 'Abastecimentos';
+        case 'custos': return 'Custos da frota';
+        case 'ranking': return 'Ranking de veículos';
+        default: return 'SSOT';
+    }
+}
+
+// Desenha só o CONTEÚDO do slide (fundo, barra de título e logo vêm do modelo)
+function drawSlideBody(pptx, slide, s) {
+    const { stats, km, fleet, texts, range } = _ctx;
+    const X = AREA.x, W = AREA.w;
 
     switch (s.type) {
-        case 'cover': {
-            slide.background = { color: COLOR.navy };
-            slide.addShape(pptx.shapes.RECTANGLE, { x: 0.8, y: 2.2, w: 0.14, h: 2.6, fill: { color: COLOR.blue }, line: { color: COLOR.blue } });
-            slide.addText(texts.title, { x: 1.2, y: 2.1, w: 11.2, h: 1.6, fontFace: 'Calibri', fontSize: 44, bold: true, color: COLOR.white, valign: 'middle' });
-            slide.addText(texts.subtitle, { x: 1.2, y: 3.7, w: 11.2, h: 0.7, fontFace: 'Calibri', fontSize: 22, color: '9CC3E6', valign: 'middle' });
-            slide.addText(range.label, { x: 1.2, y: 4.4, w: 11.2, h: 0.5, fontFace: 'Calibri', fontSize: 18, color: COLOR.white, valign: 'middle' });
-            slide.addText(`Gerado em ${formatDate(generatedAt)}`, { x: 1.2, y: 6.7, w: 6, h: 0.4, fontFace: 'Calibri', fontSize: 12, color: '9CC3E6' });
-            break;
-        }
-
         case 'text': {
-            pptxHeader(pptx, slide, 'Apresentação');
-            slide.addShape(pptx.shapes.RECTANGLE, { x: 0.7, y: 1.7, w: 0.1, h: 4.6, fill: { color: COLOR.blue }, line: { color: COLOR.blue } });
-            slide.addText(texts.text, { x: 1.1, y: 1.6, w: 11.4, h: 4.9, fontFace: 'Calibri', fontSize: 24, color: COLOR.text, valign: 'top', paraSpaceAfter: 10, fit: 'shrink' });
+            box(pptx, slide, 'RECTANGLE', { x: X, y: 1.7, w: 0.09, h: 4.3, fill: { color: COLOR.red }, line: { color: COLOR.red } });
+            put(slide, texts.subtitle, { x: X + 0.4, y: 1.6, w: W - 0.4, h: 0.6, fontSize: 20, bold: true, color: COLOR.red, valign: 'middle' });
+            put(slide, texts.text, { x: X + 0.4, y: 2.3, w: W - 0.4, h: 3.8, fontSize: 22, color: COLOR.text, valign: 'top', paraSpaceAfter: 8, fit: 'shrink' });
             break;
         }
 
         case 'total': {
-            pptxHeader(pptx, slide, 'Total de solicitações');
-            if (s.empty) { pptxNoData(slide, 'Nenhuma solicitação no período.'); break; }
-            slide.addText(nf(stats.total), { x: 0.6, y: 1.9, w: 5.4, h: 2.2, fontFace: 'Calibri', fontSize: 110, bold: true, color: COLOR.navy, align: 'center', valign: 'middle' });
-            slide.addText(`solicitações\n${range.label}`, { x: 0.6, y: 4.1, w: 5.4, h: 1.0, fontFace: 'Calibri', fontSize: 20, color: COLOR.muted, align: 'center', valign: 'top' });
+            if (s.empty) { noDataSlide(slide, 'Nenhuma solicitação no período.'); break; }
+            put(slide, nf(stats.total), { x: X, y: 1.9, w: 4.6, h: 2.0, fontSize: 100, bold: true, color: COLOR.navy, align: 'center', valign: 'middle', fit: 'shrink' });
+            put(slide, `solicitações\n${range.label}`, { x: X, y: 3.95, w: 4.6, h: 1.0, fontSize: 20, color: COLOR.muted, align: 'center', valign: 'top' });
 
-            const cards = statusRows(stats);
-            cards.forEach((c, i) => {
+            statusRows(stats).forEach((c, i) => {
                 const col = i % 2, row = Math.floor(i / 2);
-                const x = 6.6 + col * 3.15, y = 1.7 + row * 2.3;
-                slide.addShape(pptx.shapes.ROUNDED_RECTANGLE, { x, y, w: 2.95, h: 2.05, rectRadius: 0.12, fill: { color: COLOR.white }, line: { color: COLOR.line, width: 1 } });
-                slide.addShape(pptx.shapes.RECTANGLE, { x, y: y + 0.25, w: 0.08, h: 1.55, fill: { color: c.color.replace('#', '') }, line: { color: c.color.replace('#', '') } });
-                slide.addText(nf(c.value), { x: x + 0.2, y: y + 0.2, w: 2.6, h: 1.0, fontFace: 'Calibri', fontSize: 44, bold: true, color: c.color.replace('#', ''), valign: 'middle' });
-                slide.addText(c.label, { x: x + 0.2, y: y + 1.2, w: 2.6, h: 0.6, fontFace: 'Calibri', fontSize: 16, color: COLOR.text, valign: 'middle' });
+                const x = X + 5.0 + col * 3.0, y = 1.7 + row * 2.3;
+                statCard(pptx, slide, x, y, 2.78, 2.05, nf(c.value), c.label, c.color.replace('#', ''), { v: 42, l: 16 });
             });
             break;
         }
 
         case 'series': {
-            pptxHeader(pptx, slide, s.label.charAt(0).toUpperCase() + s.label.slice(1));
-            if (s.empty) { pptxNoData(slide, 'Sem dados no período.'); break; }
+            if (s.empty) { noDataSlide(slide, 'Sem dados no período.'); break; }
             pptxBarChart(pptx, slide, stats.series.labels, stats.series.values, { horizontal: false, name: 'Solicitações' });
             break;
         }
 
         case 'status': {
-            pptxHeader(pptx, slide, 'Atendidas × recusadas');
-            if (s.empty) { pptxNoData(slide, 'Nenhuma solicitação no período.'); break; }
+            if (s.empty) { noDataSlide(slide, 'Nenhuma solicitação no período.'); break; }
             const rows = statusRows(stats).filter(r => r.value > 0);
-            slide.addChart(pptx.charts.DOUGHNUT, [{
-                name: 'Status',
-                labels: rows.map(r => r.label),
-                values: rows.map(r => r.value)
-            }], {
-                x: 0.6, y: 1.4, w: 6.2, h: 5.3,
-                holeSize: 58,
-                chartColors: rows.map(r => r.color.replace('#', '')),
-                showLegend: false,
-                showTitle: false,
-                showPercent: true,
-                showValue: false,
-                showLabel: false,
-                dataLabelColor: COLOR.white,
-                dataLabelFontSize: 16,
-                dataLabelFontBold: true
-            });
+            pptxDoughnut(pptx, slide, 'Status', rows);
 
             statusRows(stats).forEach((r, i) => {
-                const y = 1.9 + i * 0.95;
+                const y = 1.8 + i * 0.85;
                 const c = r.color.replace('#', '');
-                slide.addShape(pptx.shapes.RECTANGLE, { x: 7.4, y: y + 0.12, w: 0.35, h: 0.35, fill: { color: c }, line: { color: c } });
-                slide.addText(r.label, { x: 7.9, y, w: 3.0, h: 0.6, fontFace: 'Calibri', fontSize: 20, color: COLOR.text, valign: 'middle' });
-                slide.addText(nf(r.value), { x: 10.9, y, w: 1.8, h: 0.6, fontFace: 'Calibri', fontSize: 24, bold: true, color: c, align: 'right', valign: 'middle' });
+                box(pptx, slide, 'RECTANGLE', { x: X + 5.4, y: y + 0.12, w: 0.32, h: 0.32, fill: { color: c }, line: { color: c } });
+                put(slide, r.label, { x: X + 5.9, y, w: 2.4, h: 0.56, fontSize: 20, color: COLOR.text, valign: 'middle' });
+                put(slide, nf(r.value), { x: X + 8.3, y, w: 2.48, h: 0.56, fontSize: 24, bold: true, color: c, align: 'right', valign: 'middle' });
             });
-            slide.addText(`Taxa de atendimento: ${pct(stats.taxa)}`, { x: 7.4, y: 5.75, w: 5.3, h: 0.5, fontFace: 'Calibri', fontSize: 18, bold: true, color: COLOR.navy });
-            slide.addText('Atendidas ÷ (atendidas + recusadas)', { x: 7.4, y: 6.2, w: 5.3, h: 0.4, fontFace: 'Calibri', fontSize: 12, color: COLOR.muted });
+            put(slide, `Taxa de atendimento: ${pct(stats.taxa)}`, { x: X + 5.4, y: 5.3, w: 5.38, h: 0.5, fontSize: 18, bold: true, color: COLOR.navy });
+            put(slide, 'Atendidas ÷ (atendidas + recusadas)', { x: X + 5.4, y: 5.78, w: 5.38, h: 0.4, fontSize: 12, color: COLOR.muted });
             break;
         }
 
         case 'top': {
-            const title = s.key === 'destinos' ? 'Principais destinos' : 'Principais setores solicitantes';
-            pptxHeader(pptx, slide, title);
-            if (s.empty) { pptxNoData(slide, 'Sem dados no período.'); break; }
+            if (s.empty) { noDataSlide(slide, 'Sem dados no período.'); break; }
             const list = stats[s.key];
             pptxBarChart(pptx, slide, list.map(i => i.label), list.map(i => i.value), { name: 'Solicitações' });
             break;
         }
 
         case 'km': {
-            pptxHeader(pptx, slide, 'Km total por veículo');
-            if (s.empty) { pptxNoData(slide, km.available ? 'Nenhum percurso com km no período.' : km.reason); break; }
-            slide.addText(nf(km.totalKm, 1), { x: 0.5, y: 1.9, w: 4.4, h: 1.8, fontFace: 'Calibri', fontSize: 66, bold: true, color: COLOR.navy, align: 'center', valign: 'middle', fit: 'shrink' });
-            slide.addText(`km rodados\n${nf(km.trips)} percursos · ${nf(km.vehicles.length)} veículos`, { x: 0.5, y: 3.7, w: 4.4, h: 1.1, fontFace: 'Calibri', fontSize: 18, color: COLOR.muted, align: 'center', valign: 'top' });
+            if (s.empty) { noDataSlide(slide, km.available ? 'Nenhum percurso com km no período.' : km.reason); break; }
+            put(slide, nf(km.totalKm, 1), { x: X, y: 1.9, w: 3.7, h: 1.8, fontSize: 58, bold: true, color: COLOR.navy, align: 'center', valign: 'middle', fit: 'shrink' });
+            put(slide, `km rodados\n${nf(km.trips)} percursos · ${nf(km.vehicles.length)} veículos`, { x: X, y: 3.7, w: 3.7, h: 1.1, fontSize: 17, color: COLOR.muted, align: 'center', valign: 'top' });
             const top = km.vehicles.slice(0, 10);
-            pptxBarChart(pptx, slide, top.map(v => v.label), top.map(v => v.km), { x: 5.1, y: 1.4, w: 7.7, h: 5.4, name: 'Km', format: '#,##0.0' });
+            pptxBarChart(pptx, slide, top.map(v => v.label), top.map(v => v.km), { x: X + 3.9, y: AREA.top, w: W - 3.9, h: 4.4, name: 'Km', format: '#,##0.0' });
             if (km.vehicles.length > 10) {
-                slide.addText(`+ ${km.vehicles.length - 10} veículos não exibidos`, { x: 5.1, y: 6.6, w: 7.7, h: 0.3, fontFace: 'Calibri', fontSize: 11, color: COLOR.muted, align: 'right' });
+                put(slide, `+ ${km.vehicles.length - 10} veículos não exibidos`, { x: X + 3.9, y: 5.95, w: W - 3.9, h: 0.3, fontSize: 11, color: COLOR.muted, align: 'right' });
             }
             break;
         }
 
         case 'frota': {
-            pptxHeader(pptx, slide, 'Resumo da frota');
-            if (s.empty) { pptxNoData(slide, fleet.reason || 'Sem dados da Frota.'); break; }
+            if (s.empty) { noDataSlide(slide, fleet.reason || 'Sem dados da Frota.'); break; }
             const kmTotal = km.available ? km.totalKm : 0;
             const cards = [
                 { v: nf(fleet.veiculos), l: 'Veículos cadastrados', c: COLOR.blue },
@@ -956,96 +1014,78 @@ function addPptxSlide(pptx, s) {
                 { v: brlCompact(fleet.custos.total), l: 'Custo total', c: COLOR.red },
                 { v: kmTotal > 0 && fleet.custos.total > 0 ? brl(fleet.custos.total / kmTotal) : '—', l: 'Custo por km', c: COLOR.green }
             ];
+            const cw = (W - 2 * 0.22) / 3;
             cards.forEach((c, i) => {
                 const col = i % 3, row = Math.floor(i / 3);
-                const x = 0.7 + col * 4.1, y = 1.7 + row * 2.6;
-                slide.addShape(pptx.shapes.ROUNDED_RECTANGLE, { x, y, w: 3.85, h: 2.3, rectRadius: 0.12, fill: { color: COLOR.white }, line: { color: COLOR.line, width: 1 } });
-                slide.addShape(pptx.shapes.RECTANGLE, { x, y: y + 0.3, w: 0.08, h: 1.7, fill: { color: c.c }, line: { color: c.c } });
-                slide.addText(c.v, { x: x + 0.25, y: y + 0.25, w: 3.45, h: 1.2, fontFace: 'Calibri', fontSize: 38, bold: true, color: c.c, valign: 'middle', fit: 'shrink' });
-                slide.addText(c.l, { x: x + 0.25, y: y + 1.45, w: 3.45, h: 0.6, fontFace: 'Calibri', fontSize: 16, color: COLOR.text, valign: 'middle' });
+                statCard(pptx, slide, X + col * (cw + 0.22), 1.65 + row * 2.3, cw, 2.1, c.v, c.l, c.c, { v: 36, l: 15 });
             });
             break;
         }
 
         case 'rotas': {
-            pptxHeader(pptx, slide, 'Destinos mais frequentes');
-            if (s.empty) { pptxNoData(slide, 'Nenhum percurso com destino no período.'); break; }
+            if (s.empty) { noDataSlide(slide, 'Nenhum percurso com destino no período.'); break; }
             pptxBarChart(pptx, slide, fleet.destinos.map(d => d.label), fleet.destinos.map(d => d.value), { name: 'Percursos' });
             break;
         }
 
         case 'abast': {
-            pptxHeader(pptx, slide, 'Abastecimentos');
-            if (s.empty) { pptxNoData(slide, 'Nenhum abastecimento no período.'); break; }
+            if (s.empty) { noDataSlide(slide, 'Nenhum abastecimento no período.'); break; }
             const a = fleet.abast;
-            slide.addText(brlCompact(a.total), { x: 0.5, y: 1.9, w: 4.4, h: 1.6, fontFace: 'Calibri', fontSize: 54, bold: true, color: COLOR.navy, align: 'center', valign: 'middle', fit: 'shrink' });
-            slide.addText(`${nf(a.liters, 1)} litros · ${nf(a.count)} abastecimentos` + (a.pricePerLiter ? `\nmédia ${brl(a.pricePerLiter)} por litro` : ''),
-                { x: 0.5, y: 3.5, w: 4.4, h: 1.3, fontFace: 'Calibri', fontSize: 16, color: COLOR.muted, align: 'center', valign: 'top' });
+            put(slide, brlCompact(a.total), { x: X, y: 1.9, w: 3.7, h: 1.6, fontSize: 48, bold: true, color: COLOR.navy, align: 'center', valign: 'middle', fit: 'shrink' });
+            put(slide, `${nf(a.liters, 1)} litros · ${nf(a.count)} abastecimentos` + (a.pricePerLiter ? `\nmédia ${brl(a.pricePerLiter)} por litro` : ''),
+                { x: X, y: 3.5, w: 3.7, h: 1.3, fontSize: 15, color: COLOR.muted, align: 'center', valign: 'top' });
             if (a.porVeiculo.length) {
                 pptxBarChart(pptx, slide, a.porVeiculo.map(v => v.label), a.porVeiculo.map(v => v.total),
-                    { x: 5.1, y: 1.4, w: 7.7, h: 5.4, name: 'Gasto (R$)', format: '"R$" #,##0' });
+                    { x: X + 3.9, y: AREA.top, w: W - 3.9, h: 4.6, name: 'Gasto (R$)', format: '"R$" #,##0' });
             }
             break;
         }
 
         case 'custos': {
-            pptxHeader(pptx, slide, 'Custos da frota');
-            if (s.empty) { pptxNoData(slide, 'Nenhum custo registrado no período.'); break; }
+            if (s.empty) { noDataSlide(slide, 'Nenhum custo registrado no período.'); break; }
             const c = fleet.custos;
             const rows = [
                 { label: 'Combustível', value: c.combustivel, color: COLOR.amber },
                 { label: 'Serviços', value: c.servicos, color: COLOR.blue },
                 { label: 'Despesas', value: c.despesas, color: COLOR.purple }
             ];
-            const shown = rows.filter(r => r.value > 0);
-            slide.addChart(pptx.charts.DOUGHNUT, [{ name: 'Custos', labels: shown.map(r => r.label), values: shown.map(r => Math.round(r.value * 100) / 100) }], {
-                x: 0.6, y: 1.4, w: 6.2, h: 5.3, holeSize: 58,
-                chartColors: shown.map(r => r.color),
-                showLegend: false, showTitle: false, showPercent: true, showValue: false, showLabel: false,
-                dataLabelColor: COLOR.white, dataLabelFontSize: 16, dataLabelFontBold: true
-            });
+            pptxDoughnut(pptx, slide, 'Custos', rows.filter(r => r.value > 0));
             rows.forEach((r, i) => {
-                const y = 1.9 + i * 0.95;
-                slide.addShape(pptx.shapes.RECTANGLE, { x: 7.4, y: y + 0.12, w: 0.35, h: 0.35, fill: { color: r.color }, line: { color: r.color } });
-                slide.addText(r.label, { x: 7.9, y, w: 2.6, h: 0.6, fontFace: 'Calibri', fontSize: 20, color: COLOR.text, valign: 'middle' });
-                slide.addText(brl(r.value), { x: 10.3, y, w: 2.5, h: 0.6, fontFace: 'Calibri', fontSize: 20, bold: true, color: r.color, align: 'right', valign: 'middle' });
+                const y = 1.9 + i * 0.9;
+                box(pptx, slide, 'RECTANGLE', { x: X + 5.4, y: y + 0.12, w: 0.32, h: 0.32, fill: { color: r.color }, line: { color: r.color } });
+                put(slide, r.label, { x: X + 5.9, y, w: 2.4, h: 0.56, fontSize: 20, color: COLOR.text, valign: 'middle' });
+                put(slide, brl(r.value), { x: X + 8.0, y, w: 2.78, h: 0.56, fontSize: 20, bold: true, color: r.color, align: 'right', valign: 'middle' });
             });
-            slide.addText(`Total: ${brl(c.total)}`, { x: 7.4, y: 5.4, w: 5.4, h: 0.6, fontFace: 'Calibri', fontSize: 22, bold: true, color: COLOR.navy });
+            put(slide, `Total: ${brl(c.total)}`, { x: X + 5.4, y: 4.9, w: 5.38, h: 0.6, fontSize: 22, bold: true, color: COLOR.navy });
             break;
         }
 
         case 'ranking': {
-            pptxHeader(pptx, slide, 'Ranking de veículos');
-            if (s.empty) { pptxNoData(slide, 'Sem dados de veículos no período.'); break; }
+            if (s.empty) { noDataSlide(slide, 'Sem dados de veículos no período.'); break; }
             const head = ['Veículo', 'Km', 'Percursos', 'Litros', 'Custo', 'R$/km', 'Km/L'].map((t, i) => ({
                 text: t,
-                options: { bold: true, color: COLOR.white, fill: { color: COLOR.navy }, align: i === 0 ? 'left' : 'right' }
+                options: { bold: true, color: COLOR.white, fill: { color: COLOR.red }, align: i === 0 ? 'left' : 'right' }
             }));
             const body = fleet.ranking.map((r, idx) => {
-                const fill = { color: idx % 2 ? 'EEF2F6' : COLOR.white };
+                const fill = { color: idx % 2 ? 'FBF1E0' : COLOR.white };
                 const cell = (text, i) => ({ text, options: { fill, color: COLOR.text, align: i === 0 ? 'left' : 'right' } });
                 return [
                     r.label, nf(r.km, 1), nf(r.trips), nf(r.liters, 1), brl(r.cost),
                     r.costPerKm ? brl(r.costPerKm) : '—', r.kmPerLiter ? nf(r.kmPerLiter, 1) : '—'
                 ].map(cell);
             });
-            slide.addTable([head, ...body], {
-                x: 0.6, y: 1.5, w: 12.1, colW: [3.7, 1.4, 1.4, 1.3, 1.8, 1.4, 1.1],
-                rowH: 0.5, fontFace: 'Calibri', fontSize: 14, valign: 'middle',
+            slide.addTable([head, ...body], sx({
+                x: X, y: AREA.top, w: W, colW: [3.2, 1.3, 1.4, 1.2, 1.7, 1.2, 0.78],
+                rowH: 0.46, fontFace: 'Calibri', fontSize: 13, valign: 'middle',
                 border: { type: 'solid', pt: 0.75, color: COLOR.line }
-            });
-            slide.addText('R$/km = custo total (combustível + serviços + despesas) ÷ km rodados · Km/L = km ÷ litros abastecidos',
-                { x: 0.6, y: 6.55, w: 12.1, h: 0.35, fontFace: 'Calibri', fontSize: 11, color: COLOR.muted });
-            break;
-        }
-
-        case 'end': {
-            slide.background = { color: COLOR.navy };
-            slide.addText('Obrigado', { x: 0.8, y: 2.6, w: 11.7, h: 1.4, fontFace: 'Calibri', fontSize: 54, bold: true, color: COLOR.white, align: 'center', valign: 'middle' });
-            slide.addText(`Gerado pelo SSOT em ${formatDate(generatedAt)}`, { x: 0.8, y: 4.0, w: 11.7, h: 0.6, fontFace: 'Calibri', fontSize: 18, color: '9CC3E6', align: 'center' });
+            }));
+            put(slide, 'R$/km = custo total (combustível + serviços + despesas) ÷ km rodados · Km/L = km ÷ litros abastecidos',
+                { x: X, y: 5.95, w: W, h: 0.3, fontSize: 11, color: COLOR.muted });
             break;
         }
     }
+
+    footerRange(slide);
 }
 
 async function exportPptx() {
@@ -1066,17 +1106,45 @@ async function exportPptx() {
     if (btn) { btn.disabled = true; btn.textContent = 'Gerando...'; }
 
     try {
-        const pptx = new window.PptxGenJS();
-        pptx.layout = 'LAYOUT_WIDE';
-        pptx.author = _ctx.author;
-        pptx.company = 'SSOT';
-        pptx.title = _ctx.texts.title;
-        pptx.subject = `Período: ${_ctx.range.label}`;
+        let JSZip, templateBuffer;
+        try {
+            JSZip = await loadJSZip();
+        } catch (e) {
+            await sstAlert('Não foi possível carregar a biblioteca de compactação (JSZip). Verifique a internet e tente de novo.', 'Biblioteca indisponível', 'warning');
+            return;
+        }
+        try {
+            templateBuffer = await fetchTemplate();
+        } catch (e) {
+            await sstAlert('Não encontrei o arquivo MODELO_HSF.pptx no site.\n\nColoque-o na mesma pasta do index.html (raiz do site) e tente de novo.', 'Modelo não encontrado', 'warning');
+            return;
+        }
 
-        chosen.forEach(s => addPptxSlide(pptx, s));
+        const dataSlides = chosen.filter(s => s.type !== 'tpl');
+
+        const buffer = await buildFromTemplate({
+            templateBuffer,
+            PptxGenJS: window.PptxGenJS,
+            JSZip,
+            slides: dataSlides.map(s => ({
+                title: slideTitle(s),
+                draw: (pptx, slide) => drawSlideBody(pptx, slide, s)
+            })),
+            keepSlides: chosen.filter(s => s.type === 'tpl').map(s => s.n),
+            coverTitle: _ctx.texts.title,
+            meta: { title: _ctx.texts.title, author: _ctx.author }
+        });
 
         const stamp = new Date().toISOString().slice(0, 10);
-        await pptx.writeFile({ fileName: `SSOT-Apresentacao-${stamp}.pptx` });
+        const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `SSOT-Apresentacao-${stamp}.pptx`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
 
         try {
             await addHistory('Apresentação Gerada', '-', `${chosen.length} slide(s) · ${_ctx.range.label} · Por: ${_currentUser?.name || 'Sistema'}`);
@@ -1123,6 +1191,145 @@ async function loadFleet(force = false) {
 }
 
 // ============================================================
+// ESTILO DA PRÉ-VISUALIZAÇÃO (acompanha o modelo: barra vermelha, fundo claro)
+// ============================================================
+function injectPreviewStyle() {
+    if (document.getElementById('pres-modelo-style')) return;
+    const st = document.createElement('style');
+    st.id = 'pres-modelo-style';
+    st.textContent = `
+        .pres-slide { background: #FFFFFF; color: #3C1810; }
+        .pres-slide--cream { background: #FFF8E8; }
+        .pres-head {
+            margin: 2.7cqw 9cqw 0 10cqw; padding: 0; height: 4.2cqw;
+            display: flex; align-items: center; justify-content: center;
+            background: #C0504D; color: #FFFFFF; border: 0;
+            font-size: 2.6cqw; font-weight: 400;
+            text-shadow: 0.12cqw 0.12cqw 0.3cqw rgba(0,0,0,.45);
+        }
+        .pres-body { padding: 2cqw 10cqw 7cqw; }
+        .pres-body--text { margin: 2.5cqw 10cqw 0; padding: 0 3cqw; border-left: 1cqw solid #C0504D; justify-content: flex-start; font-size: 2.4cqw; line-height: 1.4; max-height: 36cqw; overflow: hidden; flex: 0 1 auto; }
+        .pres-body--text b { display: block; margin-bottom: 1cqw; color: #C0504D; font-size: 2.6cqw; }
+        .pres-empty, .pres-total-label, .pres-legend-note { color: #8A7466; }
+        .pres-total-num, .pres-donut span { color: #3C1810; }
+        .pres-donut::before { background: #FFFFFF; }
+        .pres-kpi { border-color: #E6D8C3; }
+        .pres-kpi span { color: #3C1810; }
+        .pres-bar-track { background: #F4EADA; }
+        .pres-table th { background: #C0504D; }
+        .pres-table td { border-bottom-color: #E6D8C3; }
+        .pres-table tbody tr:nth-child(even) td { background: #FBF1E0; }
+
+        /* logo e rodapé dos slides de dados */
+        .pres-logo { position: absolute; left: 86.8cqw; top: 47.5cqw; width: 8.75cqw; pointer-events: none; }
+        .pres-foot { position: absolute; left: 10cqw; top: 50.4cqw; font-size: 1.15cqw; color: #8A7466; }
+
+        /* slides do modelo (imagem de prévia) */
+        .pres-slide--tpl { background: #3C1810; color: #FFF8E8; align-items: center; justify-content: center; }
+        .pres-tpl-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+        .pres-tpl-fallback { font-size: 3cqw; opacity: .8; }
+        .pres-tpl-title {
+            position: absolute; left: 11.43cqw; top: 18.8cqw; width: 45.7cqw;
+            font-family: "Nunito", "Poppins", "Segoe UI", Arial, sans-serif;
+            font-size: 6.67cqw; line-height: 6.2cqw; font-weight: 700; color: #FFF8E8;
+        }
+
+        /* clique para ampliar */
+        .pres-stage { cursor: zoom-in; }
+
+        /* visualizador em tela cheia */
+        .pres-viewer {
+            position: fixed; inset: 0; z-index: 3500; background: rgba(20, 10, 6, 0.88);
+            display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px;
+        }
+        .pres-viewer-bar {
+            width: min(94vw, calc(80vh * 16 / 9)); display: flex; align-items: center; gap: 12px; color: #fff; font-size: 0.95rem;
+        }
+        .pres-viewer-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+        .pres-viewer-flag { font-size: 0.75rem; background: #C0504D; padding: 2px 8px; border-radius: 10px; }
+        .pres-viewer-stage { width: min(94vw, calc(80vh * 16 / 9)); container-type: inline-size; box-shadow: 0 6px 30px rgba(0,0,0,.5); }
+        .pres-viewer-stage .pres-slide { box-shadow: none; }
+        .pres-viewer-btn {
+            background: rgba(255,255,255,.14); color: #fff; border: 0; border-radius: 8px;
+            padding: 8px 14px; font-size: 0.95rem; cursor: pointer;
+        }
+        .pres-viewer-btn:hover { background: rgba(255,255,255,.28); }
+        .pres-viewer-btn:disabled { opacity: .35; cursor: default; }
+        .pres-viewer-nav { display: flex; gap: 10px; align-items: center; color: #fff; }
+    `;
+    document.head.appendChild(st);
+}
+
+// ============================================================
+// VISUALIZADOR (todos os slides, com setas)
+// ============================================================
+let _viewerIdx = -1;
+
+function viewerRender() {
+    const v = document.getElementById('pres-viewer');
+    if (!v || !_slides.length) return;
+    const s = _slides[_viewerIdx];
+    const on = isIncluded(s);
+    v.querySelector('.pres-viewer-title').textContent = `${_viewerIdx + 1}/${_slides.length} · ${s.label}`;
+    v.querySelector('.pres-viewer-flag').style.display = on ? 'none' : '';
+    v.querySelector('.pres-viewer-stage').innerHTML = previewSlideHtml(s);
+    v.querySelector('[data-pres-prev]').disabled = _viewerIdx <= 0;
+    v.querySelector('[data-pres-next]').disabled = _viewerIdx >= _slides.length - 1;
+}
+
+function viewerMove(delta) {
+    const n = _viewerIdx + delta;
+    if (n < 0 || n >= _slides.length) return;
+    _viewerIdx = n;
+    viewerRender();
+}
+
+function closeViewer() {
+    document.getElementById('pres-viewer')?.remove();
+    _viewerIdx = -1;
+}
+
+function openViewer(index) {
+    if (!_slides.length || index < 0 || index >= _slides.length) return;
+    closeViewer();
+    _viewerIdx = index;
+
+    const v = document.createElement('div');
+    v.id = 'pres-viewer';
+    v.className = 'pres-viewer';
+    v.innerHTML = `
+        <div class="pres-viewer-bar">
+            <span class="pres-viewer-title"></span>
+            <span class="pres-viewer-flag">fora do arquivo</span>
+            <button type="button" class="pres-viewer-btn" data-pres-close>Fechar ✕</button>
+        </div>
+        <div class="pres-viewer-stage"></div>
+        <div class="pres-viewer-nav">
+            <button type="button" class="pres-viewer-btn" data-pres-prev>◀ Anterior</button>
+            <button type="button" class="pres-viewer-btn" data-pres-next>Próximo ▶</button>
+        </div>`;
+    v.addEventListener('click', (e) => {
+        if (e.target === v || e.target.closest('[data-pres-close]')) closeViewer();
+        else if (e.target.closest('[data-pres-prev]')) viewerMove(-1);
+        else if (e.target.closest('[data-pres-next]')) viewerMove(1);
+    });
+    document.body.appendChild(v);
+    viewerRender();
+}
+
+let _viewerKeys = false;
+function bindViewerKeys() {
+    if (_viewerKeys) return;
+    _viewerKeys = true;
+    document.addEventListener('keydown', (e) => {
+        if (_viewerIdx < 0) return;
+        if (e.key === 'Escape') closeViewer();
+        else if (e.key === 'ArrowLeft') viewerMove(-1);
+        else if (e.key === 'ArrowRight') viewerMove(1);
+    });
+}
+
+// ============================================================
 // INTERFACE
 // ============================================================
 function setPeriod(period) {
@@ -1140,6 +1347,7 @@ function bindUI() {
     const tab = document.getElementById('admin-apresentacao-tab');
     if (!tab) return;
     _bound = true;
+    injectPreviewStyle();
 
     tab.querySelectorAll('#pres-period-tabs .tab-inner').forEach(btn => {
         btn.addEventListener('click', () => setPeriod(btn.dataset.period));
@@ -1161,6 +1369,12 @@ function bindUI() {
     });
 
     document.getElementById('pres-download')?.addEventListener('click', exportPptx);
+
+    bindViewerKeys();
+    document.getElementById('pres-preview')?.addEventListener('click', (e) => {
+        const st = e.target.closest('[data-pres-open]');
+        if (st) openViewer(parseInt(st.getAttribute('data-pres-open'), 10));
+    });
 
     document.getElementById('pres-preview')?.addEventListener('change', (e) => {
         const cb = e.target.closest('[data-pres-slide]');
