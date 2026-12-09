@@ -1,5 +1,10 @@
 // ============================================================
-// SSOT - MAIN (v20.4)
+// SSOT - MAIN (v20.5)
+// Alterações v20.5:
+//  - Login com Google: e-mail sem cadastro mostra aviso "Acesso não autorizado"
+//    (Solicitar Cadastro / Sair) e a conta temporária do Google é removida
+//  - Login com Google respeita a área (Usuário × Setor)
+//  - Botão de Mapa no topo (mapa.js)
 // Alterações v20.4:
 //  - FIX: goToLoginFn / goToRequerimentoFn / backToSelectFn null-safe
 //         (evita "Cannot read properties of null (reading 'classList')"
@@ -1477,12 +1482,17 @@ function setupEventListeners() {
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
             document.querySelectorAll('.modal-overlay.active').forEach(m => {
-                if (m.id !== 'session-modal' && m.id !== 'resume-modal' && m.id !== 'area-select-modal') m.classList.remove('active');
+                if (m.id !== 'session-modal' && m.id !== 'resume-modal' && m.id !== 'area-select-modal' && m.id !== 'google-unauthorized-modal') m.classList.remove('active');
             });
         }
     });
     window.addEventListener('online', updateNetworkStatus);
     window.addEventListener('offline', updateNetworkStatus);
+
+    // Mapa (botão no topo, nas duas áreas). Opcional: sem o arquivo o sistema abre igual.
+    import('./mapa.js')
+        .then((mod) => mod.initMapa())
+        .catch((err) => console.warn('[SSOT] mapa.js indisponível:', err));
 }
 
 // ============================================================
@@ -1543,33 +1553,94 @@ async function handleGoogleLogin() {
             const data = snap.val();
             if (data.email && data.email.toLowerCase() !== email) { await Auth.logoutUser(); throw new Error('E-mail do Google diferente.'); }
             if (data.active === false) { await Auth.logoutUser(); throw new Error('Conta desativada.'); }
+
+            // entra só na área certa (mesma regra do login com e-mail e senha)
+            const mode = window._loginMode || 'user';
+            const isAdminRole = ADMIN_ROLES.includes(data.role || 'user');
+            if (mode === 'admin' && !isAdminRole) { await Auth.logoutUser(); throw new Error('Sem acesso administrativo.'); }
+            if (mode === 'user' && isAdminRole) { await Auth.logoutUser(); throw new Error('Use "Sou Setor".'); }
+
             currentUser = buildUser(googleUser, data);
-            isAdmin = ADMIN_ROLES.includes(currentUser.role);
+            isAdmin = isAdminRole;
             _loginInProgress = false;
             await enterSystem(); return;
         }
+
+        // Conta do Google sem cadastro no SSOT: não fica logada e a conta temporária é removida
         const sc = await Signups.checkSignupByEmail(email);
+        await Auth.discardUnregisteredAccount();
+        _loginInProgress = false;
+
         if (sc.exists && sc.status === 'pendente') {
-            await Auth.logoutUser(); _loginInProgress = false;
             if (infoBox) { infoBox.innerHTML = '<strong>Solicitação pendente</strong><p>Aguarde aprovação.</p>'; infoBox.classList.remove('hidden'); }
             return;
         }
         if (sc.exists && sc.status === 'recusado') {
-            await Auth.logoutUser(); _loginInProgress = false;
             if (errBox) { errBox.textContent = 'Sua solicitação foi recusada.'; errBox.classList.remove('hidden'); }
             return;
         }
-        await Auth.logoutUser(); _loginInProgress = false;
-        goToRequerimentoFn();
-        document.getElementById('r-nome').value = googleUser.displayName || '';
-        document.getElementById('r-email').value = email;
-        if (infoBox) { infoBox.innerHTML = '<strong>Cadastro necessário</strong><p>Preencha os dados.</p>'; infoBox.classList.remove('hidden'); }
+
+        // Nenhum cadastro: avisa antes de levar a pessoa para o requerimento
+        showGoogleUnauthorized({ email, name: googleUser.displayName || '' });
     } catch (err) {
         _loginInProgress = false;
         try { await Auth.logoutUser(); } catch (e) {}
         const msg = err.code ? Auth.getAuthErrorMessage(err) : (err.message || 'Erro.');
         if (errBox) { errBox.textContent = msg; errBox.classList.remove('hidden'); }
     } finally { if (btn) btn.disabled = false; }
+}
+
+// Aviso no meio da tela: e-mail do Google que não existe na base do SSOT
+function showGoogleUnauthorized({ email, name }) {
+    document.getElementById('google-unauthorized-modal')?.remove();
+
+    const overlay = document.createElement('div');
+    overlay.id = 'google-unauthorized-modal';
+    overlay.className = 'modal-overlay';
+    overlay.style.zIndex = '4000';
+    overlay.innerHTML = `
+        <div class="modal modal-small" role="alertdialog" aria-modal="true" aria-labelledby="gua-title">
+            <div class="modal-header modal-header-danger">
+                <h3 id="gua-title">Acesso não autorizado</h3>
+            </div>
+            <div class="modal-body">
+                <p style="color:#555;line-height:1.6;font-size:0.95rem;margin:0 0 10px;">
+                    Não foi possível encontrar a conta <strong style="word-break:break-all;">${escapeHtml(email || 'informada')}</strong>
+                    na base de dados do <strong>Sistema de Solicitações e Operações de Transporte</strong>.
+                </p>
+                <p style="color:#777;line-height:1.5;font-size:0.85rem;margin:0;">
+                    Para usar o sistema, solicite o seu cadastro. Quando um administrador aprovar, você poderá entrar com o Google.
+                </p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-gua="leave">Sair</button>
+                <button type="button" class="btn btn-success" data-gua="signup">Solicitar Cadastro</button>
+            </div>
+        </div>`;
+
+    const close = () => {
+        overlay.classList.remove('active');
+        setTimeout(() => overlay.remove(), 200);
+    };
+
+    overlay.addEventListener('click', (e) => {
+        const act = e.target.closest('[data-gua]')?.getAttribute('data-gua');
+        if (act === 'leave') {
+            close();
+            backToSelectFn();
+        } else if (act === 'signup') {
+            const q = new URLSearchParams();
+            if (name) q.set('nome', name);
+            if (email) q.set('email', email);
+            window.location.href = 'requerimento.html' + (q.toString() ? '?' + q.toString() : '');
+        }
+    });
+
+    document.body.appendChild(overlay);
+    setTimeout(() => {
+        overlay.classList.add('active');
+        overlay.querySelector('[data-gua="signup"]')?.focus();
+    }, 10);
 }
 
 async function handleSignupSubmit(e) {

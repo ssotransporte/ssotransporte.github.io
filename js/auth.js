@@ -43,6 +43,19 @@ export async function loginWithGoogle() {
     return { user: result.user, isNewUser: result._tokenResponse?.isNewUser || false };
 }
 
+// Remove a conta de Google criada para quem NÃO tem cadastro no SSOT (e encerra a sessão).
+// Sem isso a conta ficaria "presa" ao e-mail e atrapalharia a aprovação do cadastro.
+export async function discardUnregisteredAccount() {
+    const auth = getAuthInstance();
+    const user = auth.currentUser;
+    if (!user) return;
+    try {
+        await fbDeleteUser(user);
+    } catch (e) {
+        try { await signOut(auth); } catch (_) {}
+    }
+}
+
 export async function createUserSafely(email, password) {
     const name = 'sec-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
     let secondaryApp = null;

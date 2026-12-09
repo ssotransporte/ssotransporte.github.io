@@ -1171,6 +1171,19 @@ document.querySelectorAll('.req-toggle-pass').forEach(btn => {
     });
 });
 
+// ---- Pré-preenchimento (vindo do login com Google) ----
+(function () {
+    try {
+        const q = new URLSearchParams(window.location.search);
+        const nome = q.get('nome');
+        const email = q.get('email');
+        const n = document.getElementById('r-nome');
+        const e = document.getElementById('r-email');
+        if (n && nome && !n.value) n.value = nome;
+        if (e && email && !e.value) e.value = email;
+    } catch (_) { /* sem parâmetros */ }
+})();
+
 // ---- Estado inicial ----
 updateProgress(1);
 </script>

@@ -52,20 +52,18 @@ const DEFAULT_TEXT =
     'além do controle da frota. Esta apresentação resume os números do período selecionado: ' +
     'volume de solicitações, quantas foram atendidas ou recusadas e quanto cada veículo rodou.';
 
-// Colunas da planilha de Percursos (mesmos apelidos usados na Frota)
-const VIAGEM_ALIASES = {
-    odometro_inicial: ['odometro_inicial', 'km_inicial', 'km_saida', 'odometro_saida', 'km_ini', 'odometro_de_saida', 'km_inicio', 'odometro_ini', 'km_ini_', 'km_inicial_saida'],
-    odometro_final:   ['odometro_final', 'km_final', 'km_chegada', 'km_retorno', 'odometro_chegada', 'km_fim', 'km_termino', 'odometro_fim', 'km_fin', 'km_final_chegada'],
-    distancia_km:     ['distancia', 'distancia_km', 'km_percorridos', 'km', 'kms', 'distancia_percorrida', 'km_percorrido'],
-    data:             ['data', 'data_viagem', 'data_saida', 'data_de_saida', 'dt', 'data_partida', 'data_do_percurso', 'data_ini'],
-    veiculo:          ['veiculo', 'placa', 'viatura', 'carro', 'veiculo_placa', 'frota'],
-    destino:          ['destino', 'destino_viagem', 'para', 'chegada', 'local_chegada', 'local_destino', 'ponto_de_chegada']
+// Colunas das planilhas da Frota (mesmos apelidos do Relatório da área Operações)
+const COLS = {
+    date: ['data', 'data_hora', 'date', 'dia', 'data_abastecimento', 'data_servico', 'data_viagem', 'data_saida', 'data_de_saida', 'data_do_percurso', 'data_partida', 'dt'],
+    money: ['valor_total', 'valor', 'total', 'custo', 'preco'],
+    liters: ['litros', 'litro', 'qtd_litros', 'quantidade_litros'],
+    vehicle: ['veiculo', 'placa', 'viatura', 'carro', 'veiculo_placa', 'frota'],
+    kmIni: ['odometro_inicial', 'km_inicial', 'km_saida', 'odometro_saida', 'km_ini', 'odometro_de_saida', 'km_inicio', 'odometro_ini', 'hodometro_inicial'],
+    kmFin: ['odometro_final', 'km_final', 'km_chegada', 'km_retorno', 'odometro_chegada', 'km_fim', 'km_termino', 'odometro_fim', 'km_fin', 'hodometro_final'],
+    kmDist: ['distancia', 'distancia_km', 'km_percorridos', 'km', 'kms', 'distancia_percorrida', 'km_percorrido', 'km_rodados', 'km_rodado'],
+    destino: ['destino', 'destino_viagem', 'para', 'chegada', 'local_chegada', 'local_destino', 'ponto_de_chegada']
 };
-
 const VEH_NAME_COLS = ['nome', 'apelido', 'modelo', 'veiculo', 'descricao', 'marca_modelo', 'modelo_veiculo'];
-const DATE_COLS = ['data', 'data_hora', 'date', 'dia', 'data_abastecimento', 'data_servico', 'data_viagem', 'data_saida'];
-const MONEY_COLS = ['valor_total', 'valor', 'total', 'custo', 'preco'];
-const LITERS_COLS = ['litros', 'litro', 'qtd_litros', 'quantidade_litros'];
 
 // ============================================================
 // ESTADO
@@ -159,6 +157,13 @@ function looseDate(v) {
     }
 
     const s = String(v).trim();
+
+    // número do Excel guardado como texto (ex.: "46000" ou "46000,5")
+    if (/^\d{5}([.,]\d+)?$/.test(s)) {
+        const n = parseFloat(s.replace(',', '.'));
+        if (n > 20000 && n < 80000) return looseDate(n);
+    }
+
     const br = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})(?:[ T,]+(\d{1,2}):(\d{2}))?/.exec(s);
     if (br) {
         let y = parseInt(br[3], 10);
@@ -171,15 +176,17 @@ function looseDate(v) {
     return parseDateSafe(s);
 }
 
+// Firebase devolve listas com "buracos" como objeto {0:..,2:..}: preenche os vazios
+// para que cada valor continue na sua coluna
 function toArray(v) {
     if (!v) return [];
-    if (Array.isArray(v)) return v;
+    if (Array.isArray(v)) return Array.from(v, x => (x == null ? '' : x));
     if (typeof v === 'object') {
-        return Object.keys(v)
-            .filter(k => /^\d+$/.test(k))
-            .map(k => parseInt(k, 10))
-            .sort((a, b) => a - b)
-            .map(k => v[k]);
+        const keys = Object.keys(v).filter(k => /^\d+$/.test(k)).map(k => parseInt(k, 10));
+        if (!keys.length) return [];
+        const out = new Array(Math.max(...keys) + 1).fill('');
+        keys.forEach(k => { out[k] = v[k] == null ? '' : v[k]; });
+        return out;
     }
     return [];
 }
@@ -314,8 +321,12 @@ function computeRequestStats(range) {
 }
 
 // ============================================================
-// ESTATÍSTICAS — DADOS DA FROTA
+// ESTATÍSTICAS — DADOS DA FROTA (área Operações)
+// Usa os MESMOS dados e a MESMA leitura de colunas do Relatório da área
+// Operações: se ela já carregou a Frota, aproveita; senão lê do banco.
 // ============================================================
+const compact = (t) => groupKey(t).replace(/[^a-z0-9]/g, '');
+
 // Procura a coluna: nome exato (na ordem dada) e, se não achar, "contém"
 function colBy(headers, names, loose = true) {
     const keys = (headers || []).map(normalizeKey);
@@ -324,58 +335,113 @@ function colBy(headers, names, loose = true) {
     return -1;
 }
 
-// Junta "placa" e "nome" do cadastro para o mesmo veículo ter o mesmo nome em todos os slides
-function makeVehicleResolver() {
-    const sh = _fleet?.veiculos;
-    const list = [];
-    if (sh && sh.rows.length) {
-        const h = sh.headers;
-        const iPlaca = colBy(h, ['placa'], false);
-        const iNome = colBy(h, VEH_NAME_COLS, false);
-        sh.rows.forEach(r => {
-            const placa = iPlaca >= 0 ? String(r[iPlaca] ?? '').trim() : '';
-            const nome = iNome >= 0 ? String(r[iNome] ?? '').trim() : '';
-            const label = [nome, placa].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ');
-            if (!label) return;
-            const keys = [groupKey(placa).replace(/[^a-z0-9]/g, ''), groupKey(nome).replace(/[^a-z0-9]/g, '')].filter(Boolean);
-            list.push({ label, keys: keys.length ? keys : [groupKey(label).replace(/[^a-z0-9]/g, '')] });
-        });
+// Coluna de km rodados: nunca confunde com odômetro inicial/final
+function findDistCol(headers) {
+    const keys = (headers || []).map(normalizeKey);
+    for (const n of COLS.kmDist) { const i = keys.indexOf(n); if (i >= 0) return i; }
+    for (const n of ['distancia', 'km_percorrido', 'km_rodado']) {
+        const i = keys.findIndex(k => k.includes(n));
+        if (i >= 0) return i;
     }
+    return keys.findIndex(k => /^km(_|$)/.test(k) && !/(ini|fin|odo|saida|chegada|retorno|fim|inicio|termino)/.test(k));
+}
+
+// Dados da Frota: os que a área Operações já carregou (tempo real) ou a leitura própria
+function getFleetSheets() {
+    const w = (typeof window !== 'undefined') ? window._fleetDataForCharts : null;
+    const live = w && ['percursos', 'abastecimentos', 'servicos', 'despesas', 'veiculos']
+        .some(k => w[k] && Array.isArray(w[k].rows) && w[k].rows.length);
+    return live ? w : _fleet;
+}
+
+function fleetVehicleOptions() {
+    try {
+        return (typeof window.getFleetVehicleOptions === 'function' ? window.getFleetVehicleOptions() : []) || [];
+    } catch (e) { return []; }
+}
+
+// Mesmo nome de veículo (só o nome cadastrado, sem placa) em todos os slides
+function makeVehicleResolver(sheets) {
+    let list = fleetVehicleOptions().map(o => ({ label: o.label, keys: o.keys || [] }));
+
+    if (!list.length) {
+        const sh = sheets?.veiculos;
+        if (sh && sh.rows && sh.rows.length) {
+            const h = sh.headers || [];
+            const iPlaca = colBy(h, ['placa'], false);
+            const iNome = colBy(h, VEH_NAME_COLS, false);
+            sh.rows.forEach(r => {
+                const placa = iPlaca >= 0 ? String(r[iPlaca] ?? '').trim() : '';
+                const nome = iNome >= 0 ? String(r[iNome] ?? '').trim() : '';
+                const label = nome || placa;
+                if (!label) return;
+                list.push({ label, keys: [compact(placa), compact(nome)].filter(Boolean) });
+            });
+        }
+    }
+
+    const match = (keys, n) => keys.some(k => k && (n === k || (k.length >= 5 && n.includes(k))));
     return (raw) => {
         const t = String(raw == null ? '' : raw).trim().replace(/\s+/g, ' ');
         if (!t) return 'Sem veículo';
-        const n = groupKey(t).replace(/[^a-z0-9]/g, '');
-        const o = list.find(x => x.keys.some(k => k && (n === k || (k.length >= 5 && n.includes(k)))));
+        const n = compact(t);
+        const o = list.find(x => match(x.keys, n));
         return o ? o.label : t;
     };
 }
 
-// Soma uma planilha (valor, litros) por veículo, respeitando o período
-function aggregateSheet(sheet, range, resolve) {
-    const out = { count: 0, total: 0, liters: 0, byVeh: new Map() };
-    if (!sheet || !sheet.rows.length) return out;
+// Percorre uma planilha respeitando o período e anota o que existe (para explicar
+// ao usuário por que um slide ficou vazio)
+function scanSheet(sheet, range, resolve, cb) {
+    const info = { total: 0, inRange: 0, min: null, max: null, noDateCol: false, c: null, headers: [] };
+    if (!sheet || !Array.isArray(sheet.rows) || !sheet.rows.length) return info;
 
-    const h = sheet.headers;
-    const iVal = colBy(h, MONEY_COLS, true);
-    const iLit = colBy(h, LITERS_COLS, true);
-    const iVeh = colBy(h, VIAGEM_ALIASES.veiculo, false);
-    const iDate = colBy(h, DATE_COLS, true);
+    const h = sheet.headers || [];
+    info.headers = h;
+    const c = {
+        date: colBy(h, COLS.date),
+        veh: colBy(h, COLS.vehicle, false),
+        money: colBy(h, COLS.money),
+        liters: colBy(h, COLS.liters),
+        kmIni: colBy(h, COLS.kmIni),
+        kmFin: colBy(h, COLS.kmFin),
+        kmDist: findDistCol(h),
+        dest: colBy(h, COLS.destino, false)
+    };
+    info.c = c;
+    info.noDateCol = c.date < 0;
     const filtering = !!(range.start || range.end);
 
     sheet.rows.forEach(row => {
-        if (filtering) {
-            const d = iDate >= 0 ? looseDate(row[iDate]) : null;
-            if (!inRange(d, range)) return;
+        if (!Array.isArray(row) || row.every(v => v === '' || v == null)) return;   // linha vazia
+        info.total++;
+
+        const d = c.date >= 0 ? looseDate(row[c.date]) : null;
+        if (d) {
+            if (!info.min || d < info.min) info.min = d;
+            if (!info.max || d > info.max) info.max = d;
         }
-        const val = iVal >= 0 ? parseNumeric(row[iVal]) : null;
-        const lit = iLit >= 0 ? parseNumeric(row[iLit]) : null;
+        // sem coluna de data não dá para filtrar: considera todas as linhas
+        if (filtering && c.date >= 0 && !inRange(d, range)) return;
+
+        info.inRange++;
+        cb({ row, c, d, res: resolve(c.veh >= 0 ? row[c.veh] : '') });
+    });
+    return info;
+}
+
+// Soma uma planilha (valor, litros) por veículo
+function sumSheet(sheet, range, resolve) {
+    const out = { count: 0, total: 0, liters: 0, byVeh: new Map(), info: null };
+    out.info = scanSheet(sheet, range, resolve, ({ row, c, res }) => {
+        const val = c.money >= 0 ? parseNumeric(row[c.money]) : null;
+        const lit = c.liters >= 0 ? parseNumeric(row[c.liters]) : null;
         out.count++;
         if (val !== null) out.total += val;
         if (lit !== null) out.liters += lit;
 
-        const label = resolve(iVeh >= 0 ? row[iVeh] : '');
-        const key = groupKey(label);
-        const cur = out.byVeh.get(key) || { label, total: 0, liters: 0, count: 0 };
+        const key = groupKey(res);
+        const cur = out.byVeh.get(key) || { label: res, total: 0, liters: 0, count: 0 };
         if (val !== null) cur.total += val;
         if (lit !== null) cur.liters += lit;
         cur.count++;
@@ -384,111 +450,98 @@ function aggregateSheet(sheet, range, resolve) {
     return out;
 }
 
-// ============================================================
-// ESTATÍSTICAS — KM POR VEÍCULO (planilha Percursos)
-// ============================================================
-function findCol(headers, aliases) {
-    for (let i = 0; i < headers.length; i++) {
-        if (aliases.includes(normalizeKey(headers[i]))) return i;
+const fmtMonthYear = (d) => d.toLocaleDateString('pt-BR', { month: '2-digit', year: 'numeric' });
+
+// Explica quando há registros na Operações, mas nenhum no período escolhido
+function outOfRangeText(range, noun, infos) {
+    const total = infos.reduce((a, i) => a + i.total, 0);
+    const mins = infos.map(i => i.min).filter(Boolean).map(d => d.getTime());
+    const maxs = infos.map(i => i.max).filter(Boolean).map(d => d.getTime());
+    let t = `Há ${nf(total)} ${noun} na área Operações, mas nenhum em ${range.label}.`;
+    if (mins.length && maxs.length) {
+        const a = fmtMonthYear(new Date(Math.min(...mins)));
+        const b = fmtMonthYear(new Date(Math.max(...maxs)));
+        t += (a === b ? ` Os registros são de ${a}.` : ` Os registros vão de ${a} a ${b}.`) + ' Escolha outro período acima.';
+    } else {
+        t += ' Não consegui ler as datas desses registros; use "Todo o período".';
     }
-    return -1;
+    return t;
 }
 
-function computeKmStats(range) {
-    const sheet = _fleet?.percursos;
-    if (_fleetError) return { available: false, reason: _fleetError };
-    if (!sheet || !sheet.rows.length) {
-        return { available: false, reason: 'Nenhum percurso cadastrado na Frota.' };
+function headersText(h) {
+    const list = (h || []).map(x => String(x || '').trim()).filter(Boolean);
+    return list.length ? ` Colunas encontradas: ${truncate(list.join(', '), 120)}.` : '';
+}
+
+function collectFleet(range) {
+    const sheets = getFleetSheets();
+
+    if (!sheets) {
+        const reason = _fleetError || 'Ainda não carreguei os dados da área Operações. Clique em Atualizar.';
+        return {
+            km: { available: false, reason, vehicles: [] },
+            fleet: { available: false, reason, reasons: {}, veiculos: 0 }
+        };
     }
 
-    const h = sheet.headers;
-    const cols = {
-        ini: findCol(h, VIAGEM_ALIASES.odometro_inicial),
-        fin: findCol(h, VIAGEM_ALIASES.odometro_final),
-        dist: findCol(h, VIAGEM_ALIASES.distancia_km),
-        data: findCol(h, VIAGEM_ALIASES.data),
-        veic: findCol(h, VIAGEM_ALIASES.veiculo)
-    };
+    const resolve = makeVehicleResolver(sheets);
 
-    if (cols.veic < 0) {
-        return { available: false, reason: 'Não encontrei a coluna de veículo/placa nos percursos.' };
-    }
-    if (cols.dist < 0 && (cols.ini < 0 || cols.fin < 0)) {
-        return { available: false, reason: 'Não encontrei colunas de km ou odômetro nos percursos.' };
-    }
-
-    const filtering = !!(range.start || range.end);
-    const byVeh = new Map();
-    const resolve = makeVehicleResolver();
+    // ---------- Percursos: km por veículo e destinos ----------
+    const byVehKm = new Map();
+    const destRaw = [];
     let totalKm = 0, trips = 0;
 
-    sheet.rows.forEach(row => {
-        if (filtering) {
-            const d = cols.data >= 0 ? looseDate(row[cols.data]) : null;
-            if (!inRange(d, range)) return;
-        }
+    const tripInfo = scanSheet(sheets.percursos, range, resolve, ({ row, c, res }) => {
+        if (c.dest >= 0) destRaw.push(row[c.dest]);
 
         let km = null;
-        const dist = cols.dist >= 0 ? parseNumeric(row[cols.dist]) : null;
+        const dist = c.kmDist >= 0 ? parseNumeric(row[c.kmDist]) : null;
         if (dist !== null && dist >= 0) {
             km = dist;
-        } else if (cols.ini >= 0 && cols.fin >= 0) {
-            const a = parseNumeric(row[cols.ini]);
-            const b = parseNumeric(row[cols.fin]);
+        } else if (c.kmIni >= 0 && c.kmFin >= 0) {
+            const a = parseNumeric(row[c.kmIni]);
+            const b = parseNumeric(row[c.kmFin]);
             if (a !== null && b !== null && b >= a) km = b - a;
         }
         if (km === null) return;
 
-        const veh = resolve(row[cols.veic]);
-        const key = groupKey(veh);
-        const cur = byVeh.get(key) || { label: veh, km: 0, trips: 0 };
+        const key = groupKey(res);
+        const cur = byVehKm.get(key) || { label: res, km: 0, trips: 0 };
         cur.km += km;
         cur.trips += 1;
-        byVeh.set(key, cur);
+        byVehKm.set(key, cur);
         totalKm += km;
         trips += 1;
     });
 
-    const vehicles = Array.from(byVeh.values())
-        .sort((a, b) => b.km - a.km)
-        .map(v => ({ label: truncate(v.label, 28), km: Math.round(v.km * 10) / 10, trips: v.trips }));
-
-    return {
-        available: true,
-        totalKm: Math.round(totalKm * 10) / 10,
-        trips,
-        vehicles
-    };
-}
-
-function computeFleetStats(range, km) {
-    if (_fleetError || !_fleet) return { available: false, reason: _fleetError || 'Sem dados da Frota.' };
-
-    const resolve = makeVehicleResolver();
-    const abast = aggregateSheet(_fleet.abastecimentos, range, resolve);
-    const serv = aggregateSheet(_fleet.servicos, range, resolve);
-    const desp = aggregateSheet(_fleet.despesas, range, resolve);
-    const veiculos = _fleet.veiculos.rows.length;
-
-    // rotas mais frequentes (destino dos percursos no período)
-    const sh = _fleet.percursos;
-    let destinos = [];
-    if (sh.rows.length) {
-        const iDest = colBy(sh.headers, VIAGEM_ALIASES.destino, false);
-        const iDate = colBy(sh.headers, VIAGEM_ALIASES.data, false);
-        const filtering = !!(range.start || range.end);
-        if (iDest >= 0) {
-            const rows = sh.rows
-                .filter(r => !filtering || inRange(iDate >= 0 ? looseDate(r[iDate]) : null, range))
-                .map(r => ({ destino: r[iDest] }));
-            destinos = topList(rows, r => r.destino, 6);
-        }
+    let km;
+    if (!tripInfo.total) {
+        km = { available: false, reason: 'Nenhum percurso cadastrado na área Operações.', vehicles: [] };
+    } else if (!tripInfo.inRange) {
+        km = { available: false, reason: outOfRangeText(range, 'percursos', [tripInfo]), vehicles: [] };
+    } else if (tripInfo.c.kmDist < 0 && (tripInfo.c.kmIni < 0 || tripInfo.c.kmFin < 0)) {
+        km = { available: false, reason: 'Não encontrei a coluna de km ou de odômetro nos percursos.' + headersText(tripInfo.headers), vehicles: [] };
+    } else if (!trips) {
+        km = { available: false, reason: `Os percursos de ${range.label} não têm km nem odômetro preenchidos.`, vehicles: [] };
+    } else {
+        const vehicles = Array.from(byVehKm.values())
+            .sort((a, b) => b.km - a.km)
+            .map(v => ({ label: truncate(v.label, 28), km: Math.round(v.km * 10) / 10, trips: v.trips }));
+        km = { available: true, totalKm: Math.round(totalKm * 10) / 10, trips, vehicles };
     }
+
+    // ---------- Abastecimentos, serviços e despesas ----------
+    const abast = sumSheet(sheets.abastecimentos, range, resolve);
+    const serv = sumSheet(sheets.servicos, range, resolve);
+    const desp = sumSheet(sheets.despesas, range, resolve);
+    const veiculos = (sheets.veiculos && sheets.veiculos.rows) ? sheets.veiculos.rows.length : 0;
+
+    const destinos = topList(destRaw.map(d => ({ destino: d })), r => r.destino, 6);
 
     const combustivel = abast.total, servicos = serv.total, despesas = desp.total;
     const custoTotal = combustivel + servicos + despesas;
 
-    // ranking por veículo: km + litros + custos
+    // ---------- Ranking por veículo ----------
     const rank = new Map();
     const touch = (label) => {
         const key = groupKey(label);
@@ -523,22 +576,47 @@ function computeFleetStats(range, km) {
         .slice(0, 8)
         .map(v => ({ label: truncate(v.label, 28), total: Math.round(v.total * 100) / 100, liters: v.liters }));
 
+    // ---------- Motivos (mostrados no slide quando não há dados) ----------
+    const costInfos = [abast.info, serv.info, desp.info];
+    const costTotalRows = costInfos.reduce((a, i) => a + i.total, 0);
+    const costInRange = costInfos.reduce((a, i) => a + i.inRange, 0);
+
+    const reasons = {
+        abast: !abast.info.total
+            ? 'Nenhum abastecimento cadastrado na área Operações.'
+            : !abast.info.inRange ? outOfRangeText(range, 'abastecimentos', [abast.info]) : '',
+        custos: !costTotalRows
+            ? 'Nenhum abastecimento, serviço ou despesa cadastrado na área Operações.'
+            : !costInRange ? outOfRangeText(range, 'registros de custo', costInfos)
+            : custoTotal <= 0 ? `Os registros de ${range.label} não têm valor preenchido.` + headersText(abast.info.headers) : '',
+        rotas: !tripInfo.total
+            ? 'Nenhum percurso cadastrado na área Operações.'
+            : !tripInfo.inRange ? outOfRangeText(range, 'percursos', [tripInfo])
+            : tripInfo.c.dest < 0 ? 'Não encontrei a coluna de destino nos percursos.' + headersText(tripInfo.headers)
+            : 'Nenhum destino preenchido nos percursos do período.',
+        ranking: (!km.available && custoTotal <= 0) ? km.reason : 'Sem dados de veículos no período.'
+    };
+
     const any = veiculos > 0 || abast.count > 0 || serv.count > 0 || desp.count > 0 || (km.available && km.trips > 0);
 
     return {
-        available: any,
-        reason: any ? '' : 'Nenhum dado da Frota no período.',
-        veiculos,
-        abast: {
-            count: abast.count, liters: abast.liters, total: abast.total,
-            pricePerLiter: abast.liters > 0 && abast.total > 0 ? abast.total / abast.liters : null,
-            porVeiculo: abastPorVeiculo
-        },
-        servicos: { count: serv.count, total: serv.total },
-        despesas: { count: desp.count, total: desp.total },
-        custos: { combustivel, servicos, despesas, total: custoTotal },
-        destinos,
-        ranking
+        km,
+        fleet: {
+            available: any,
+            reason: any ? '' : 'Nenhum dado da Frota no período.',
+            reasons,
+            veiculos,
+            abast: {
+                count: abast.count, liters: abast.liters, total: abast.total,
+                pricePerLiter: abast.liters > 0 && abast.total > 0 ? abast.total / abast.liters : null,
+                porVeiculo: abastPorVeiculo
+            },
+            servicos: { count: serv.count, total: serv.total },
+            despesas: { count: desp.count, total: desp.total },
+            custos: { combustivel, servicos, despesas, total: custoTotal },
+            destinos,
+            ranking
+        }
     };
 }
 
@@ -557,8 +635,7 @@ function readTexts() {
 function buildSlides() {
     const range = getRange();
     const stats = computeRequestStats(range);
-    const km = computeKmStats(range);
-    const fleet = computeFleetStats(range, km);
+    const { km, fleet } = collectFleet(range);
     const texts = readTexts();
 
     _ctx = {
@@ -692,7 +769,7 @@ function previewSlideHtmlInner(s) {
         }
 
         case 'km':
-            if (s.empty) return `<div class="pres-slide"><div class="pres-head">Km por veículo</div><div class="pres-body">${emptyHtml(km.available ? 'Nenhum percurso com km no período.' : km.reason)}</div></div>`;
+            if (s.empty) return `<div class="pres-slide"><div class="pres-head">Km por veículo</div><div class="pres-body">${emptyHtml(km.reason || 'Nenhum percurso com km no período.')}</div></div>`;
             return `<div class="pres-slide">
                 <div class="pres-head">Km total por veículo</div>
                 <div class="pres-body pres-km">
@@ -720,11 +797,11 @@ function previewSlideHtmlInner(s) {
         }
 
         case 'rotas':
-            if (s.empty) return noData('Destinos dos percursos', 'Nenhum percurso com destino no período.');
+            if (s.empty) return noData('Destinos dos percursos', fleet.reasons?.rotas || 'Nenhum percurso com destino no período.');
             return shell('Destinos mais frequentes', `<div class="pres-body">${barsHtml(fleet.destinos, 'value')}</div>`);
 
         case 'abast': {
-            if (s.empty) return noData('Abastecimentos', 'Nenhum abastecimento no período.');
+            if (s.empty) return noData('Abastecimentos', fleet.reasons?.abast || 'Nenhum abastecimento no período.');
             const a = fleet.abast;
             return shell('Abastecimentos', `<div class="pres-body pres-km">
                 <div class="pres-km-side">
@@ -736,7 +813,7 @@ function previewSlideHtmlInner(s) {
         }
 
         case 'custos': {
-            if (s.empty) return noData('Custos da frota', 'Nenhum custo registrado no período.');
+            if (s.empty) return noData('Custos da frota', fleet.reasons?.custos || 'Nenhum custo registrado no período.');
             const c = fleet.custos;
             const rows = [
                 { label: 'Combustível', value: c.combustivel, color: '#' + COLOR.amber },
@@ -759,7 +836,7 @@ function previewSlideHtmlInner(s) {
         }
 
         case 'ranking': {
-            if (s.empty) return noData('Ranking de veículos', 'Sem dados de veículos no período.');
+            if (s.empty) return noData('Ranking de veículos', fleet.reasons?.ranking || 'Sem dados de veículos no período.');
             const rowsHtml = fleet.ranking.slice(0, 6).map(r => `<tr>
                 <td>${escapeHtml(r.label)}</td><td>${nf(r.km, 1)}</td><td>${nf(r.trips)}</td><td>${nf(r.liters, 1)}</td>
                 <td>${brlCompact(r.cost)}</td><td>${r.costPerKm ? brl(r.costPerKm) : '—'}</td><td>${r.kmPerLiter ? nf(r.kmPerLiter, 1) : '—'}</td></tr>`).join('');
@@ -992,7 +1069,7 @@ function drawSlideBody(pptx, slide, s) {
         }
 
         case 'km': {
-            if (s.empty) { noDataSlide(slide, km.available ? 'Nenhum percurso com km no período.' : km.reason); break; }
+            if (s.empty) { noDataSlide(slide, km.reason || 'Nenhum percurso com km no período.'); break; }
             put(slide, nf(km.totalKm, 1), { x: X, y: 1.9, w: 3.7, h: 1.8, fontSize: 58, bold: true, color: COLOR.navy, align: 'center', valign: 'middle', fit: 'shrink' });
             put(slide, `km rodados\n${nf(km.trips)} percursos · ${nf(km.vehicles.length)} veículos`, { x: X, y: 3.7, w: 3.7, h: 1.1, fontSize: 17, color: COLOR.muted, align: 'center', valign: 'top' });
             const top = km.vehicles.slice(0, 10);
@@ -1023,13 +1100,13 @@ function drawSlideBody(pptx, slide, s) {
         }
 
         case 'rotas': {
-            if (s.empty) { noDataSlide(slide, 'Nenhum percurso com destino no período.'); break; }
+            if (s.empty) { noDataSlide(slide, fleet.reasons?.rotas || 'Nenhum percurso com destino no período.'); break; }
             pptxBarChart(pptx, slide, fleet.destinos.map(d => d.label), fleet.destinos.map(d => d.value), { name: 'Percursos' });
             break;
         }
 
         case 'abast': {
-            if (s.empty) { noDataSlide(slide, 'Nenhum abastecimento no período.'); break; }
+            if (s.empty) { noDataSlide(slide, fleet.reasons?.abast || 'Nenhum abastecimento no período.'); break; }
             const a = fleet.abast;
             put(slide, brlCompact(a.total), { x: X, y: 1.9, w: 3.7, h: 1.6, fontSize: 48, bold: true, color: COLOR.navy, align: 'center', valign: 'middle', fit: 'shrink' });
             put(slide, `${nf(a.liters, 1)} litros · ${nf(a.count)} abastecimentos` + (a.pricePerLiter ? `\nmédia ${brl(a.pricePerLiter)} por litro` : ''),
@@ -1042,7 +1119,7 @@ function drawSlideBody(pptx, slide, s) {
         }
 
         case 'custos': {
-            if (s.empty) { noDataSlide(slide, 'Nenhum custo registrado no período.'); break; }
+            if (s.empty) { noDataSlide(slide, fleet.reasons?.custos || 'Nenhum custo registrado no período.'); break; }
             const c = fleet.custos;
             const rows = [
                 { label: 'Combustível', value: c.combustivel, color: COLOR.amber },
@@ -1061,7 +1138,7 @@ function drawSlideBody(pptx, slide, s) {
         }
 
         case 'ranking': {
-            if (s.empty) { noDataSlide(slide, 'Sem dados de veículos no período.'); break; }
+            if (s.empty) { noDataSlide(slide, fleet.reasons?.ranking || 'Sem dados de veículos no período.'); break; }
             const head = ['Veículo', 'Km', 'Percursos', 'Litros', 'Custo', 'R$/km', 'Km/L'].map((t, i) => ({
                 text: t,
                 options: { bold: true, color: COLOR.white, fill: { color: COLOR.red }, align: i === 0 ? 'left' : 'right' }
@@ -1404,5 +1481,5 @@ export function getApresentacaoInfo() {
 
 // Exposto para testes e para uso por outras telas
 export const __internals = {
-    looseDate, parseNumeric, computeKmStats, computeRequestStats, buildTimeSeries, topList
+    looseDate, parseNumeric, collectFleet, computeRequestStats, buildTimeSeries, topList
 };
