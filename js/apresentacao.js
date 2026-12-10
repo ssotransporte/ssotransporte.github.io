@@ -41,8 +41,8 @@ const COLOR = {
 };
 const BAR_PALETTE = [COLOR.red, COLOR.amber, COLOR.green, COLOR.blue, COLOR.purple, COLOR.navy, COLOR.teal, COLOR.gray];
 
-// Imagens de prévia dos slides do modelo (ficam na mesma pasta do index.html)
-const PREVIEW_DIR = '';
+// Imagens de prévia dos slides do modelo (ficam na pasta img, ao lado do index.html)
+const PREVIEW_DIR = 'img/';
 let _firstDataId = null;
 
 const DEFAULT_TITLE = 'Transporte HSF';

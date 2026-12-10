@@ -1,5 +1,5 @@
 // ============================================================
-// SSOT - MAPA (v1.0)
+// SSOT - MAPA (v2.0)
 // Pesquisa de locais e endereços, rota, km, tempo e custo estimado.
 //   • Mapa: Leaflet + OpenStreetMap (ruas) / Esri (satélite) — sem chave de API
 //   • Busca de endereços: Nominatim (OpenStreetMap)
@@ -33,6 +33,14 @@ const state = {
     placesLoaded: false,
     userMarker: null
 };
+
+
+const svg = (p) => `<svg class="si" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const ICON_MAP = svg('<polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/>');
+const ICON_SEARCH = svg('<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>');
+const ICON_ROUTE = svg('<circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/><path d="M18 8v7a4 4 0 0 1-4 4H9"/>');
+const ICON_FUEL = svg('<path d="M3 22V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v17"/><path d="M15 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V8l-3-3"/><line x1="3" y1="22" x2="15" y2="22"/><line x1="6" y1="8" x2="12" y2="8"/>');
+const ICON_RULER = svg('<path d="M21.3 15.3l-6-6a1 1 0 0 0-1.4 0L3.7 19.5a1 1 0 0 0 0 1.4l1.4 1.4a1 1 0 0 0 1.4 0L21.3 16.7a1 1 0 0 0 0-1.4z"/><line x1="7" y1="14" x2="9" y2="16"/><line x1="10" y1="11" x2="12" y2="13"/><line x1="13" y1="8" x2="15" y2="10"/>');
 
 // ------------------------------------------------------------
 // Utilidades
@@ -98,65 +106,83 @@ function injectStyle() {
     const st = document.createElement('style');
     st.id = 'mapa-style';
     st.textContent = `
-    .mapa-overlay { position: fixed; inset: 0; z-index: 2600; background: #f4f6f8; display: none; flex-direction: column; }
+    /* Mapa — usa as variáveis e os botões/campos do próprio site */
+    .mapa-overlay { position: fixed; inset: 0; z-index: 2600; background: var(--color-bg, #f5f7fa); display: none; flex-direction: column; font-family: inherit; }
     .mapa-overlay.active { display: flex; }
-    .mapa-overlay, .mapa-overlay button, .mapa-overlay input { font-family: inherit; }
-    .mapa-top { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #2c3e50; color: #fff; }
-    .mapa-top h3 { margin: 0; font-size: 1.05rem; flex: 1; display: flex; align-items: center; gap: 8px; }
-    .mapa-top .mapa-x { background: rgba(255,255,255,.15); border: 0; color: #fff; border-radius: 8px; padding: 7px 14px; cursor: pointer; font-size: .9rem; }
-    .mapa-top .mapa-x:hover { background: rgba(255,255,255,.28); }
+
+    .mapa-top { display: flex; align-items: center; gap: 14px; padding: 0 18px; height: 54px; background: var(--menu-bg, #1a252f); color: #fff; border-bottom: 1px solid var(--menu-border, #34495e); flex: none; }
+    .mapa-brand { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: 2px; font-size: .9rem; }
+    .mapa-brand img { width: 28px; height: 28px; object-fit: contain; background: rgba(255,255,255,.12); border-radius: 6px; padding: 3px; }
+    .mapa-sep { width: 1px; height: 24px; background: rgba(255,255,255,.25); }
+    .mapa-title { margin: 0; font-size: 1rem; font-weight: 600; display: flex; align-items: center; gap: 8px; flex: 1; }
+    .mapa-title .si { width: 18px; height: 18px; }
+    .mapa-x { display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.2); color: #fff; border-radius: var(--radius-md, 4px); padding: 7px 14px; cursor: pointer; font-size: .85rem; font-weight: 600; font-family: inherit; }
+    .mapa-x:hover { background: rgba(255,255,255,.24); }
+
     .mapa-body { flex: 1; min-height: 0; display: flex; }
-    .mapa-panel { width: 380px; max-width: 100%; overflow-y: auto; background: #fff; border-right: 1px solid #e3e7ea; padding: 14px; display: flex; flex-direction: column; gap: 14px; }
-    .mapa-map-wrap { flex: 1; position: relative; min-width: 0; }
+    .mapa-panel { width: 400px; max-width: 100%; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; background: var(--color-bg, #f5f7fa); flex: none; }
+    .mapa-map-wrap { flex: 1; position: relative; min-width: 0; border-left: 1px solid var(--color-gray-200, #e9ecef); }
     #mapa-map { position: absolute; inset: 0; z-index: 0; isolation: isolate; }
-    .mapa-sec h4 { margin: 0 0 8px; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; color: #7f8c8d; }
-    .mapa-search { display: flex; gap: 6px; }
-    .mapa-search input, .mapa-field input { flex: 1; min-width: 0; padding: 9px 10px; border: 1px solid #cfd6dc; border-radius: 8px; font-size: .92rem; background: #fff; color: #2c3e50; }
-    .mapa-btn { border: 0; border-radius: 8px; padding: 9px 12px; cursor: pointer; font-size: .85rem; font-weight: 600; background: #2c3e50; color: #fff; white-space: nowrap; }
-    .mapa-btn:hover { filter: brightness(1.12); }
-    .mapa-btn:disabled { opacity: .5; cursor: default; }
-    .mapa-btn--ghost { background: #eef1f4; color: #2c3e50; }
-    .mapa-btn--sm { padding: 5px 9px; font-size: .75rem; }
-    .mapa-hint { font-size: .78rem; color: #7f8c8d; margin: 6px 0 0; }
-    .mapa-results { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-    .mapa-result { border: 1px solid #e3e7ea; border-radius: 8px; padding: 8px 10px; cursor: pointer; }
-    .mapa-result:hover { border-color: #2c3e50; }
-    .mapa-result b { display: block; font-size: .88rem; }
-    .mapa-result small { color: #7f8c8d; display: block; margin: 2px 0 6px; line-height: 1.3; }
+
+    .mapa-card { background: var(--color-white, #fff); border: 1px solid var(--color-gray-200, #e9ecef); border-radius: var(--radius-lg, 4px); box-shadow: var(--shadow-sm, 0 1px 3px rgba(0,0,0,.06)); }
+    .mapa-card-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--color-gray-200, #e9ecef); font-size: .85rem; font-weight: 700; color: var(--color-secondary, #2c3e50); }
+    .mapa-card-head .si { width: 16px; height: 16px; color: var(--color-primary, #3498db); }
+    .mapa-card-body { padding: 12px 14px; }
+
+    .mapa-search { display: flex; gap: 8px; }
+    .mapa-search .form-control { flex: 1; min-width: 0; }
+    .mapa-hint { font-size: .78rem; color: var(--color-gray-600, #7f8c8d); margin: 8px 0 0; }
+    .mapa-results { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+    .mapa-result { border: 1px solid var(--color-gray-200, #e9ecef); border-radius: var(--radius-md, 4px); padding: 9px 11px; cursor: pointer; background: var(--color-white, #fff); }
+    .mapa-result:hover { border-color: var(--color-primary, #3498db); background: var(--color-primary-light, #eaf4fc); }
+    .mapa-result b { display: block; font-size: .9rem; color: var(--color-secondary, #2c3e50); }
+    .mapa-result small { color: var(--color-gray-600, #7f8c8d); display: block; margin: 2px 0 8px; line-height: 1.3; font-size: .78rem; }
     .mapa-result-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+    .mapa-chips-title { margin: 12px 0 6px; font-size: .72rem; text-transform: uppercase; letter-spacing: .5px; color: var(--color-gray-600, #7f8c8d); font-weight: 700; }
     .mapa-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-    .mapa-chip { border: 1px solid #d5dce1; background: #f8fafb; border-radius: 999px; padding: 4px 10px; font-size: .78rem; cursor: pointer; color: #2c3e50; }
-    .mapa-chip:hover { background: #2c3e50; color: #fff; }
+    .mapa-chip { border: 1px solid var(--color-gray-300, #dee2e6); background: var(--color-gray-50, #f8f9fa); border-radius: var(--radius-round, 50px); padding: 4px 11px; font-size: .78rem; cursor: pointer; color: var(--color-secondary, #2c3e50); font-family: inherit; }
+    .mapa-chip:hover { background: var(--color-primary, #3498db); border-color: var(--color-primary, #3498db); color: #fff; }
+
     .mapa-points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-    .mapa-point { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid #e3e7ea; border-radius: 8px; font-size: .86rem; }
-    .mapa-point .mapa-ptxt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mapa-point { display: flex; align-items: center; gap: 9px; padding: 7px 9px; border: 1px solid var(--color-gray-200, #e9ecef); border-radius: var(--radius-md, 4px); font-size: .86rem; background: var(--color-gray-50, #f8f9fa); }
+    .mapa-point .mapa-ptxt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-secondary, #2c3e50); }
     .mapa-badge { width: 24px; height: 24px; border-radius: 50%; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: .75rem; font-weight: 700; flex: none; }
-    .mapa-badge.a { background: #2e9e5b; } .mapa-badge.b { background: #c0504d; } .mapa-badge.s { background: #2f6fb5; }
-    .mapa-rm { border: 0; background: transparent; color: #c0504d; cursor: pointer; font-size: 1rem; }
-    .mapa-empty { color: #95a5a6; font-size: .85rem; padding: 4px 0; }
+    .mapa-badge.a { background: var(--color-success, #27ae60); } .mapa-badge.b { background: var(--color-danger, #c0392b); } .mapa-badge.s { background: var(--color-primary, #3498db); }
+    .mapa-rm { border: 0; background: transparent; color: var(--color-danger, #c0392b); cursor: pointer; font-size: 1rem; line-height: 1; padding: 2px 4px; }
+    .mapa-empty { color: var(--color-gray-500, #adb5bd); font-size: .85rem; padding: 2px 0; }
     .mapa-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-    .mapa-field { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 120px; font-size: .78rem; color: #7f8c8d; }
-    .mapa-check { display: flex; gap: 6px; align-items: center; font-size: .88rem; color: #2c3e50; }
-    .mapa-summary { background: #fff8e8; border: 1px solid #e6d8c3; border-radius: 10px; padding: 12px; }
-    .mapa-big { font-size: 1.9rem; font-weight: 800; color: #3c1810; line-height: 1.1; }
-    .mapa-sub { font-size: .85rem; color: #6b5a4e; margin-top: 4px; }
-    .mapa-legs { margin: 8px 0 0; padding: 0; list-style: none; font-size: .8rem; color: #6b5a4e; }
-    .mapa-kv { display: flex; justify-content: space-between; gap: 10px; font-size: .86rem; padding: 3px 0; border-top: 1px dashed #e6d8c3; margin-top: 4px; }
-    .mapa-error { color: #c0504d; font-size: .85rem; }
+    .mapa-check { display: flex; gap: 8px; align-items: center; font-size: .88rem; color: var(--color-secondary, #2c3e50); cursor: pointer; margin-top: 12px; }
+    .mapa-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .mapa-field { display: flex; flex-direction: column; gap: 4px; font-size: .76rem; color: var(--color-gray-600, #7f8c8d); font-weight: 600; }
+
+    .mapa-summary { background: var(--color-primary-light, #eaf4fc); border: 1px solid var(--color-gray-200, #e9ecef); border-left: 4px solid var(--color-primary, #3498db); border-radius: var(--radius-md, 4px); padding: 12px 14px; }
+    .mapa-big { font-size: 2rem; font-weight: 800; color: var(--color-secondary, #2c3e50); line-height: 1.1; }
+    .mapa-sub { font-size: .85rem; color: var(--color-gray-700, #555); margin-top: 4px; }
+    .mapa-legs { margin: 8px 0 0; padding: 0; list-style: none; font-size: .8rem; color: var(--color-gray-700, #555); }
+    .mapa-kv { display: flex; justify-content: space-between; gap: 10px; font-size: .86rem; padding: 5px 0; border-top: 1px dashed var(--color-gray-300, #dee2e6); margin-top: 6px; color: var(--color-secondary, #2c3e50); }
+    .mapa-error { color: var(--color-danger, #c0392b); font-size: .85rem; }
+
     .mapa-pin { width: 28px; height: 28px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); display: flex; align-items: center; justify-content: center; border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.4); }
     .mapa-pin span { transform: rotate(45deg); color: #fff; font-weight: 700; font-size: 12px; }
-    .mapa-pin--a { background: #2e9e5b; } .mapa-pin--b { background: #c0504d; } .mapa-pin--s { background: #2f6fb5; } .mapa-pin--p { background: #7f8c8d; }
-    .mapa-user { width: 16px; height: 16px; border-radius: 50%; background: #2f6fb5; border: 3px solid #fff; box-shadow: 0 0 0 4px rgba(47,111,181,.3); }
-    .mapa-popup button { margin: 4px 4px 0 0; }
-    body.dark-theme .mapa-panel { background: #1f2933; border-color: #33404d; color: #e6edf3; }
-    body.dark-theme .mapa-search input, body.dark-theme .mapa-field input { background: #2a3642; color: #e6edf3; border-color: #3b4957; }
-    body.dark-theme .mapa-result, body.dark-theme .mapa-point { border-color: #3b4957; }
-    body.dark-theme .mapa-btn--ghost, body.dark-theme .mapa-chip { background: #2a3642; color: #e6edf3; border-color: #3b4957; }
-    body.dark-theme .mapa-check { color: #e6edf3; }
+    .mapa-pin--a { background: #27ae60; } .mapa-pin--b { background: #c0392b; } .mapa-pin--s { background: #3498db; } .mapa-pin--p { background: #7f8c8d; }
+    .mapa-user { width: 16px; height: 16px; border-radius: 50%; background: #3498db; border: 3px solid #fff; box-shadow: 0 0 0 4px rgba(52,152,219,.3); }
+    .mapa-popup { font-family: inherit; }
+    .mapa-popup .btn { margin: 6px 4px 0 0; }
+
+    body.dark-theme .mapa-overlay, body.dark-theme .mapa-panel { background: #1b222b; }
+    body.dark-theme .mapa-card { background: #222a33; border-color: #313b47; }
+    body.dark-theme .mapa-card-head, body.dark-theme .mapa-result b, body.dark-theme .mapa-point .mapa-ptxt, body.dark-theme .mapa-check, body.dark-theme .mapa-big, body.dark-theme .mapa-kv { color: #f1f5f9; }
+    body.dark-theme .mapa-card-head { border-color: #313b47; }
+    body.dark-theme .mapa-result, body.dark-theme .mapa-point, body.dark-theme .mapa-chip { background: #2a333e; border-color: #3a4655; color: #e2e8f0; }
+    body.dark-theme .mapa-summary { background: #2a333e; border-color: #3a4655; }
+    body.dark-theme .mapa-sub, body.dark-theme .mapa-legs { color: #cbd5e1; }
+
     @media (max-width: 820px) {
         .mapa-body { flex-direction: column-reverse; }
-        .mapa-panel { width: 100%; height: 55%; border-right: 0; border-top: 1px solid #e3e7ea; }
-        .mapa-map-wrap { flex: none; height: 45%; }
+        .mapa-panel { width: 100%; height: 55%; }
+        .mapa-map-wrap { flex: none; height: 45%; border-left: 0; border-bottom: 1px solid var(--color-gray-200, #e9ecef); }
+        .mapa-brand span { display: none; }
     }`;
     document.head.appendChild(st);
 }
@@ -173,46 +199,56 @@ function buildUI() {
     ov.className = 'mapa-overlay';
     ov.innerHTML = `
         <div class="mapa-top">
-            <h3>🗺️ Mapa</h3>
+            <div class="mapa-brand"><img src="favicon.ico" alt="SSOT"><span>SSOT</span></div>
+            <span class="mapa-sep"></span>
+            <h3 class="mapa-title">${ICON_MAP} Mapa</h3>
             <button type="button" class="mapa-x" data-mapa="close">Fechar ✕</button>
         </div>
         <div class="mapa-body">
             <div class="mapa-panel">
-                <div class="mapa-sec">
-                    <h4>Pesquisar local ou endereço</h4>
-                    <form class="mapa-search" id="mapa-search-form">
-                        <input type="text" id="mapa-q" placeholder="Ex.: Av. Brasil 500, Hospital Federal, -22.90, -43.17" autocomplete="off">
-                        <button type="submit" class="mapa-btn" id="mapa-search-btn">Buscar</button>
-                    </form>
-                    <p class="mapa-hint">Dica: toque no mapa para escolher um ponto, ou digite coordenadas.</p>
-                    <ul class="mapa-results" id="mapa-results"></ul>
-                    <div id="mapa-places" style="margin-top:8px;"></div>
-                </div>
-
-                <div class="mapa-sec">
-                    <h4>Rota</h4>
-                    <ul class="mapa-points" id="mapa-points"></ul>
-                    <div class="mapa-row" style="margin-top:8px;">
-                        <button type="button" class="mapa-btn mapa-btn--ghost mapa-btn--sm" data-mapa="swap">⇅ Inverter</button>
-                        <button type="button" class="mapa-btn mapa-btn--ghost mapa-btn--sm" data-mapa="clear">Limpar rota</button>
-                        <button type="button" class="mapa-btn mapa-btn--ghost mapa-btn--sm" data-mapa="locate">📍 Minha localização</button>
-                    </div>
-                    <label class="mapa-check" style="margin-top:10px;">
-                        <input type="checkbox" id="mapa-roundtrip"> Ida e volta
-                    </label>
-                </div>
-
-                <div class="mapa-sec">
-                    <h4>Estimativa de combustível (opcional)</h4>
-                    <div class="mapa-row">
-                        <label class="mapa-field">Consumo (km/l)<input type="number" id="mapa-kml" min="1" step="0.1" placeholder="Ex.: 10"></label>
-                        <label class="mapa-field">Preço do litro (R$)<input type="number" id="mapa-price" min="0" step="0.01" placeholder="Ex.: 6,10"></label>
+                <div class="mapa-card">
+                    <div class="mapa-card-head">${ICON_SEARCH} Pesquisar local ou endereço</div>
+                    <div class="mapa-card-body">
+                        <form class="mapa-search" id="mapa-search-form">
+                            <input type="text" id="mapa-q" class="form-control" placeholder="Ex.: Av. Brasil 500, Hospital Federal ou -22.90, -43.17" autocomplete="off">
+                            <button type="submit" class="btn btn-primary" id="mapa-search-btn">Buscar</button>
+                        </form>
+                        <p class="mapa-hint">Dica: toque no mapa para escolher um ponto, ou digite coordenadas.</p>
+                        <ul class="mapa-results" id="mapa-results"></ul>
+                        <div id="mapa-places"></div>
                     </div>
                 </div>
 
-                <div class="mapa-sec" id="mapa-summary-sec">
-                    <h4>Resultado</h4>
-                    <div id="mapa-summary"><div class="mapa-empty">Escolha a origem e o destino para calcular a distância.</div></div>
+                <div class="mapa-card">
+                    <div class="mapa-card-head">${ICON_ROUTE} Rota</div>
+                    <div class="mapa-card-body">
+                        <ul class="mapa-points" id="mapa-points"></ul>
+                        <div class="mapa-row" style="margin-top:10px;">
+                            <button type="button" class="btn btn-secondary btn-sm" data-mapa="swap">⇅ Inverter</button>
+                            <button type="button" class="btn btn-secondary btn-sm" data-mapa="clear">Limpar rota</button>
+                            <button type="button" class="btn btn-secondary btn-sm" data-mapa="locate">📍 Minha localização</button>
+                        </div>
+                        <label class="mapa-check">
+                            <input type="checkbox" id="mapa-roundtrip"> Ida e volta
+                        </label>
+                    </div>
+                </div>
+
+                <div class="mapa-card">
+                    <div class="mapa-card-head">${ICON_FUEL} Estimativa de combustível (opcional)</div>
+                    <div class="mapa-card-body">
+                        <div class="mapa-fields">
+                            <label class="mapa-field">Consumo (km/l)<input type="number" id="mapa-kml" class="form-control" min="1" step="0.1" placeholder="Ex.: 10"></label>
+                            <label class="mapa-field">Preço do litro (R$)<input type="number" id="mapa-price" class="form-control" min="0" step="0.01" placeholder="Ex.: 6,10"></label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mapa-card">
+                    <div class="mapa-card-head">${ICON_RULER} Resultado</div>
+                    <div class="mapa-card-body">
+                        <div id="mapa-summary"><div class="mapa-empty">Escolha a origem e o destino para calcular a distância.</div></div>
+                    </div>
                 </div>
             </div>
             <div class="mapa-map-wrap"><div id="mapa-map"></div></div>
@@ -364,9 +400,9 @@ function renderResults() {
             <b>${esc(r.label)}</b>
             <small>${esc(r.detail)}</small>
             <div class="mapa-result-actions">
-                <button type="button" class="mapa-btn mapa-btn--sm" data-mapa="set-origin" data-i="${i}">Origem</button>
-                <button type="button" class="mapa-btn mapa-btn--ghost mapa-btn--sm" data-mapa="add-stop" data-i="${i}">+ Parada</button>
-                <button type="button" class="mapa-btn mapa-btn--sm" style="background:#c0504d" data-mapa="set-dest" data-i="${i}">Destino</button>
+                <button type="button" class="btn btn-success btn-sm" data-mapa="set-origin" data-i="${i}">Origem</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-mapa="add-stop" data-i="${i}">+ Parada</button>
+                <button type="button" class="btn btn-danger btn-sm" data-mapa="set-dest" data-i="${i}">Destino</button>
             </div>
         </li>`).join('');
 }
@@ -415,9 +451,9 @@ async function onMapClick(e) {
     const html = document.createElement('div');
     html.className = 'mapa-popup';
     html.innerHTML = `<b style="font-size:.85rem">${esc(label)}</b><br>
-        <button type="button" class="mapa-btn mapa-btn--sm" data-k="origin">Origem</button>
-        <button type="button" class="mapa-btn mapa-btn--ghost mapa-btn--sm" data-k="stop">+ Parada</button>
-        <button type="button" class="mapa-btn mapa-btn--sm" style="background:#c0504d" data-k="dest">Destino</button>`;
+        <button type="button" class="btn btn-success btn-sm" data-k="origin">Origem</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-k="stop">+ Parada</button>
+        <button type="button" class="btn btn-danger btn-sm" data-k="dest">Destino</button>`;
     html.addEventListener('click', (ev) => {
         const k = ev.target.getAttribute('data-k');
         if (!k) return;
@@ -573,7 +609,7 @@ function renderSummary(mode) {
                 <div class="mapa-error">Não foi possível calcular a rota por ruas agora.</div>
                 <div class="mapa-big" style="margin-top:6px;">${nf(r.straight)} km</div>
                 <div class="mapa-sub">distância em linha reta (aproximada)</div>
-                <div style="margin-top:8px;"><button type="button" class="mapa-btn mapa-btn--sm" data-mapa="retry">Tentar de novo</button></div>
+                <div style="margin-top:8px;"><button type="button" class="btn btn-primary btn-sm" data-mapa="retry">Tentar de novo</button></div>
             </div>`;
         box.querySelector('[data-mapa="retry"]')?.addEventListener('click', calcRoute);
         return;
@@ -595,7 +631,7 @@ function renderSummary(mode) {
             <div class="mapa-kv"><span>Em linha reta</span><b>${nf(r.straight)} km</b></div>
             ${liters != null ? `<div class="mapa-kv"><span>Combustível estimado</span><b>${nf(liters)} L</b></div>` : ''}
             ${cost != null ? `<div class="mapa-kv"><span>Custo estimado</span><b>${brl(cost)}</b></div>` : ''}
-            <div style="margin-top:10px;"><button type="button" class="mapa-btn mapa-btn--sm" data-mapa="copy">Copiar resumo</button></div>
+            <div style="margin-top:10px;"><button type="button" class="btn btn-primary btn-sm" data-mapa="copy">Copiar resumo</button></div>
         </div>`;
 }
 
@@ -648,7 +684,7 @@ async function loadPlaces() {
         }
         const list = Array.from(names).sort((a, b) => a.localeCompare(b, 'pt-BR')).slice(0, 30);
         if (!list.length) return;
-        box.innerHTML = `<h4 style="margin:6px 0;font-size:.78rem;text-transform:uppercase;color:#7f8c8d;letter-spacing:.04em;">Locais cadastrados</h4>
+        box.innerHTML = `<div class="mapa-chips-title">Locais cadastrados</div>
             <div class="mapa-chips">${list.map(n => `<button type="button" class="mapa-chip" data-mapa="chip" data-q="${esc(n)}">${esc(n)}</button>`).join('')}</div>`;
     } catch (err) {
         state.placesLoaded = false;

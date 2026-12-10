@@ -1,9 +1,10 @@
 // ============================================================
-// SSOT - SOLICITAÇÕES DE CADASTRO (v11.4)
+// SSOT - SOLICITAÇÕES DE CADASTRO (v11.5)
+// v11.5: checkSignupByEmail consulta só o próprio e-mail (regras do banco)
 // ============================================================
 
 import {
-    ref, set, remove, push, onValue, update, get
+    ref, set, remove, push, onValue, update, get, query, orderByChild, equalTo
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 
 import {
@@ -233,7 +234,9 @@ export async function checkSignupByEmail(email) {
     const emailLower = email.toLowerCase().trim();
 
     try {
-        const snap = await get(ref(db, 'signups'));
+        // Consulta só o próprio e-mail: é o único tipo de leitura que as regras do banco
+        // permitem fora do perfil Administrador/Setor
+        const snap = await get(query(ref(db, 'signups'), orderByChild('email'), equalTo(emailLower)));
         let found = null;
         if (snap.exists()) {
             snap.forEach(child => {

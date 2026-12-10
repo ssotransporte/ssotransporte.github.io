@@ -670,8 +670,8 @@ export function updateUserTable() {
 
     tbody.innerHTML = mine.map(r => {
         let actions = `
-            <button onclick="viewRequest('${r.id}', false)" class="btn btn-primary btn-sm">
-                <svg class="si"><use href="#i-eye"/></svg> Ver
+            <button onclick="viewRequest('${r.id}', false)" class="btn btn-primary btn-sm" title="Ver detalhes da solicitação">
+                <svg class="si"><use href="#i-eye"/></svg> Ver detalhes
             </button>
         `;
         if (r.status === 'aprovada' || r.status === 'em-andamento') {
@@ -754,8 +754,8 @@ export function updateAdminTable() {
                 <td><span class="badge ${getStatusBadgeClass(r.status)}">${getStatusText(r.status)}</span></td>
                 <td class="table-actions-col">
                     <div class="action-buttons" style="justify-content:flex-end;">
-                        <button onclick="viewRequest('${r.id}', true)" class="btn btn-primary btn-sm">
-                            <svg class="si"><use href="#i-eye"/></svg>
+                        <button onclick="viewRequest('${r.id}', true)" class="btn btn-primary btn-sm" title="Ver detalhes da solicitação">
+                            <svg class="si"><use href="#i-eye"/></svg> Ver detalhes
                         </button>
                         <button onclick="deleteRequest('${r.id}')" class="btn btn-danger btn-sm">
                             <svg class="si"><use href="#i-trash"/></svg>

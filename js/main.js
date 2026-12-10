@@ -1,5 +1,7 @@
 // ============================================================
-// SSOT - MAIN (v20.5)
+// SSOT - MAIN (v20.6)
+// Alterações v20.6:
+//  - Desconexão por inatividade corrigida (session.js) + tela de aviso com botões
 // Alterações v20.5:
 //  - Login com Google: e-mail sem cadastro mostra aviso "Acesso não autorizado"
 //    (Solicitar Cadastro / Sair) e a conta temporária do Google é removida
@@ -1218,6 +1220,7 @@ function prefillUserForm() {
 // ============================================================
 async function doLogout(reason = 'manual') {
     const wasTimeout = reason === 'timeout';
+    const prevMode = isAdmin ? 'admin' : 'user';
 
     if (currentUser && !currentUser.isGuest) {
         try { await History.addHistory('Logout', '-', `Usuário ${currentUser.name}${wasTimeout ? ' (inatividade)' : ''}`); } catch (e) {}
@@ -1242,15 +1245,35 @@ async function doLogout(reason = 'manual') {
     showLoginPage();
     setHashRoute('auth/selecao');
 
-    if (wasTimeout) {
-        showNotification(
-            'Desconectado por segurança',
-            'Sua sessão expirou após 8 minutos de inatividade. Faça login novamente para continuar.',
-            'warning',
-            8000
-        );
-    }
+    if (wasTimeout) showSessionExpiredScreen(prevMode);
 }
+
+// ============================================================
+// AVISO DE INATIVIDADE (tela branca depois de desconectar)
+// ============================================================
+let _expiredMode = 'user';
+
+function showSessionExpiredScreen(mode) {
+    _expiredMode = mode === 'admin' ? 'admin' : 'user';
+    // fecha avisos que possam ter ficado abertos
+    document.getElementById('session-modal')?.classList.remove('active');
+    document.getElementById('session-expired-screen')?.classList.remove('hidden');
+    document.getElementById('session-expired-home')?.focus();
+}
+
+function hideSessionExpiredScreen() {
+    document.getElementById('session-expired-screen')?.classList.add('hidden');
+}
+
+window.sessionExpiredHome = function () {
+    hideSessionExpiredScreen();
+    backToSelectFn();
+};
+
+window.sessionExpiredLogin = function () {
+    hideSessionExpiredScreen();
+    goToLoginFn(_expiredMode);
+};
 
 // ============================================================
 // AUTH SCREENS (FIX v20.4 — null-safe)

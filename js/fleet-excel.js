@@ -708,7 +708,8 @@ function rowMatchesVehicle(sheetKey, headers, row, opt) {
         const ks = [iPlaca >= 0 ? normKey(row[iPlaca]) : '', iNome >= 0 ? normKey(row[iNome]) : ''].filter(Boolean);
         return ks.some(k => opt.keys.includes(k));
     }
-    const i = colBy(headers, VEH_COL_ALIASES, false);
+    let i = colBy(headers, VEH_COL_ALIASES, false);
+    if (i < 0) i = colBy(headers, ['veiculo', 'placa', 'viatura'], true);
     if (i < 0) return false;
     return keysMatch(opt.keys, normKey(row[i]));
 }
@@ -949,6 +950,79 @@ function renderPickVehicle() {
         </div>`;
 }
 
+// ---- Ficha do veículo escolhido: números de todas as planilhas ----
+function vehicleRows(sheetKey, opt) {
+    const sd = _data[sheetKey];
+    if (!sd || !Array.isArray(sd.headers) || !sd.headers.length) return { headers: [], rows: [] };
+    return { headers: sd.headers, rows: (sd.rows || []).filter(r => rowMatchesVehicle(sheetKey, sd.headers, r, opt)) };
+}
+
+function sumColumn(headers, rows, names) {
+    const i = colBy(headers, names, true);
+    if (i < 0) return null;
+    let t = 0, any = false;
+    rows.forEach(r => { const n = parseNumeric(r[i]); if (n !== null) { t += n; any = true; } });
+    return any ? t : null;
+}
+
+function renderVehicleCard(opt) {
+    const per = vehicleRows('percursos', opt);
+    const abs = vehicleRows('abastecimentos', opt);
+    const srv = vehicleRows('servicos', opt);
+    const dsp = vehicleRows('despesas', opt);
+    const money = ['valor_total', 'valor', 'total', 'custo', 'preco'];
+
+    const c = getViagemCols(per.headers);
+    let km = 0, anyKm = false;
+    per.rows.forEach(r => {
+        const k = computeKm(c, r);
+        if (k.total !== null) { km += k.total; anyKm = true; }
+    });
+
+    const litros = sumColumn(abs.headers, abs.rows, ['litros', 'litro', 'qtd_litros', 'quantidade_litros']);
+    const fuel = sumColumn(abs.headers, abs.rows, money);
+    const serv = sumColumn(srv.headers, srv.rows, money);
+    const desp = sumColumn(dsp.headers, dsp.rows, money);
+    const cost = (fuel || 0) + (serv || 0) + (desp || 0);
+
+    let last = NO_DATE;
+    [['percursos', per], ['abastecimentos', abs], ['servicos', srv], ['despesas', dsp]].forEach(([sk, d]) => {
+        if (!d.headers.length) return;
+        const iDate = dateIndexFor(sk, d.headers);
+        const iHora = colBy(d.headers, HORA_COLS, false);
+        d.rows.forEach(r => { const ts = rowTimestamp(r, iDate, iHora); if (ts > last) last = ts; });
+    });
+
+    const lastOdo = lastOdometerFor(opt.plate || opt.label);
+    const tiles = [
+        { v: String(per.rows.length), l: 'Percursos', cls: '' },
+        { v: anyKm ? formatKm(km) : '—', l: 'Km rodados', cls: 'is-km' },
+        { v: lastOdo > 0 ? formatKm(lastOdo) : '—', l: 'Último odômetro', cls: '' },
+        { v: String(abs.rows.length), l: 'Abastecimentos', cls: 'is-fuel' },
+        { v: litros !== null ? `${dec(litros, 1)} L` : '—', l: 'Litros', cls: 'is-fuel' },
+        { v: fuel !== null ? brl(fuel) : '—', l: 'Combustível', cls: 'is-cost' },
+        { v: serv !== null ? brl(serv) : '—', l: `Serviços (${srv.rows.length})`, cls: 'is-cost' },
+        { v: desp !== null ? brl(desp) : '—', l: `Despesas (${dsp.rows.length})`, cls: 'is-cost' },
+        { v: cost > 0 ? brl(cost) : '—', l: 'Custo total', cls: 'is-cost' },
+        { v: anyKm && cost > 0 && km > 0 ? brl(cost / km) : '—', l: 'Custo por km', cls: 'is-cost' },
+        { v: last > NO_DATE ? fmtBR(new Date(last)) : '—', l: 'Último registro', cls: '' }
+    ];
+
+    return `
+        <div class="fleet-vehicle-card card card-elevated">
+            <div class="fvc-head">
+                <span class="fvc-logo">${Brands.brandLogoHtml(opt.brand)}</span>
+                <div>
+                    <h3>${escapeHtml(opt.label)}</h3>
+                    <p>${opt.plate ? `Placa ${escapeHtml(opt.plate)}` : 'Resumo do veículo'}</p>
+                </div>
+            </div>
+            <div class="fvc-grid">
+                ${tiles.map(t => `<div class="fvc-tile ${t.cls}"><b>${escapeHtml(t.v)}</b><span>${escapeHtml(t.l)}</span></div>`).join('')}
+            </div>
+        </div>`;
+}
+
 function renderHistoryPanel() {
     const opt = _vehicleKey !== 'all' ? getVehicleOptions().find(o => o.id === _vehicleKey) : null;
     const term = _searchTerm.trim().toLowerCase();
@@ -974,7 +1048,6 @@ function renderHistoryPanel() {
     });
 
     const allCount = items.length;
-    if (_histType !== 'all') items = items.filter(i => i.sheetKey === _histType);
     items.sort((a, b) => (b.ts - a.ts) || (a.order - b.order) || (b.origIdx - a.origIdx));
 
     const total = items.length;
@@ -1003,13 +1076,6 @@ function renderHistoryPanel() {
             : renderWebappItem(it.abaKey, it, sum);
     });
 
-    const chips = [`<button type="button" class="fleet-type-chip ${_histType === 'all' ? 'active' : ''}" onclick="window.fleetExcelHistType('all')">Tudo <span>${allCount}</span></button>`]
-        .concat(HISTORY_SOURCES.map(k => {
-            const sk = ABAS[k].sheetKey;
-            if (!counts[sk]) return '';
-            return `<button type="button" class="fleet-type-chip ${_histType === sk ? 'active' : ''}" onclick="window.fleetExcelHistType('${sk}')">${escapeHtml(TYPE_META[sk].label)} <span>${counts[sk]}</span></button>`;
-        })).join('');
-
     const addMenu = ADD_TYPES.map(t => {
         const meta = TYPE_META[ABAS[t.abaKey].sheetKey];
         return `<button type="button" class="fleet-add-option" onclick="window.fleetExcelAddType('${t.abaKey}')">
@@ -1020,7 +1086,7 @@ function renderHistoryPanel() {
     const body = !anyHeaders
         ? `<div class="fleet-empty-state"><svg class="si si-3x"><use href="#i-history"/></svg><h3>Nenhum dado ainda</h3><p>Importe a planilha da frota para ver o histórico.</p></div>`
         : total === 0
-        ? `<div class="fleet-empty-state"><svg class="si si-3x"><use href="#i-history"/></svg><h3>Nenhum registro</h3><p>${(_searchTerm || opt || _histType !== 'all') ? 'Nada encontrado com esses filtros.' : 'Clique em <strong>Adicionar</strong> para incluir o primeiro registro.'}</p></div>`
+        ? `<div class="fleet-empty-state"><svg class="si si-3x"><use href="#i-history"/></svg><h3>Nenhum registro</h3><p>${(_searchTerm || opt) ? 'Nada encontrado para essa pesquisa ou veículo.' : 'Clique em <strong>Adicionar</strong> para incluir o primeiro registro.'}</p></div>`
         : `<div class="wl-list">${listHtml}</div>`;
 
     const pagination = (totalPages > 1 && total > 0) ? `
@@ -1054,7 +1120,6 @@ function renderHistoryPanel() {
                                value="${escapeHtml(_searchTerm)}" oninput="window.fleetExcelSearch(this.value)">
                     </div>
                 </div>
-                <div class="fleet-type-chips">${chips}</div>
                 ${body}
                 ${pagination}
             </div>
@@ -1062,7 +1127,7 @@ function renderHistoryPanel() {
 
     return `
         <div class="fleet-split">
-            <div class="fleet-split-main">${renderHero('historico', [], [])}${cardHtml}</div>
+            <div class="fleet-split-main">${renderHero('historico', [], [])}${opt ? renderVehicleCard(opt) : ''}${cardHtml}</div>
             <aside class="fleet-split-side card card-elevated" id="fleet-reminders-panel"></aside>
         </div>`;
 }

@@ -5115,3 +5115,140 @@ body.dark-theme .fpv-item:hover { background: #333; }
 body.dark-theme .fpv-head h3 { color: #e0e0e0; }
 body.dark-theme .odo-ask { background: #2a3440; }
 body.dark-theme .odo-ask-text { color: #e0e0e0; }
+
+
+/* ============================================================
+   v20.6 — TELA DE INATIVIDADE (sessão encerrada)
+   ============================================================ */
+.session-expired {
+    position: fixed;
+    inset: 0;
+    z-index: 5000;
+    background: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    overflow-y: auto;
+}
+.session-expired-box {
+    width: 100%;
+    max-width: 520px;
+    text-align: center;
+}
+.session-expired-logo {
+    width: 52px;
+    height: 52px;
+    object-fit: contain;
+    margin: 0 auto 18px;
+}
+.session-expired-icon {
+    width: 76px;
+    height: 76px;
+    border-radius: 50%;
+    margin: 0 auto 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #fef3dd;
+    color: #b9770e;
+}
+.session-expired-box h2 {
+    font-size: 1.55rem;
+    font-weight: 800;
+    color: var(--color-secondary);
+    margin: 0 0 12px;
+    line-height: 1.25;
+}
+.session-expired-box p {
+    font-size: 1rem;
+    line-height: 1.6;
+    color: var(--color-gray-700);
+    margin: 0 0 10px;
+}
+.session-expired-box .session-expired-note { font-size: 0.92rem; color: var(--color-gray-600); }
+.session-expired-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    justify-content: center;
+    margin-top: 24px;
+}
+.session-expired-actions .btn { padding: 11px 20px; font-size: 0.95rem; }
+body.dark-theme .session-expired { background: #1b222b; }
+body.dark-theme .session-expired-box h2 { color: #f1f5f9; }
+body.dark-theme .session-expired-box p { color: #cbd5e1; }
+
+/* ============================================================
+   v20.6 — DETALHES DA SOLICITAÇÃO EM TELA QUASE CHEIA
+   ============================================================ */
+#view-request-modal .modal.modal-fullscreen {
+    width: 96vw;
+    max-width: 96vw;
+    height: 94vh;
+    max-height: 94vh;
+}
+#view-request-modal .modal-fullscreen .modal-header { padding: 16px 24px; }
+#view-request-modal .modal-fullscreen .modal-header h3 { font-size: 1.25rem; }
+#view-request-modal .modal-fullscreen .modal-body {
+    padding: 22px 26px;
+    gap: 22px;
+    align-items: start;
+    grid-template-columns: minmax(0, 1fr) 240px;
+}
+#view-request-modal .modal-fullscreen .modal-footer { padding: 14px 24px; gap: 10px; flex-wrap: wrap; }
+#view-request-modal .modal-fullscreen .modal-footer .btn { padding: 9px 16px; font-size: 0.92rem; }
+#view-request-modal .req-summary { padding: 12px 16px; margin-bottom: 16px; }
+#view-request-modal .req-summary-num { font-size: 1.35rem; }
+#view-request-modal .req-summary-meta { font-size: 0.85rem; }
+#view-request-modal .req-section { margin-bottom: 18px; }
+#view-request-modal .req-section-title { font-size: 0.8rem; margin-bottom: 10px; padding-bottom: 5px; }
+#view-request-modal .req-section-title .si { width: 15px; height: 15px; }
+#view-request-modal .req-grid { gap: 12px 24px; }
+#view-request-modal .req-label { font-size: 0.74rem; }
+#view-request-modal .req-value { font-size: 1.02rem; line-height: 1.4; }
+#view-request-modal .qr-code-container { padding: 16px; align-self: start; }
+#view-request-modal .qr-code-container h4 { font-size: 0.9rem; margin-bottom: 10px; }
+#view-request-modal .qr-code { width: 180px; height: 180px; padding: 6px; margin: 0 auto 6px; }
+#view-request-modal .qr-code-container p { font-size: 0.74rem !important; }
+@media (max-width: 900px) {
+    #view-request-modal .modal.modal-fullscreen { width: 100vw; max-width: 100vw; height: 100vh; max-height: 100vh; }
+    #view-request-modal .modal-fullscreen .modal-body { grid-template-columns: minmax(0, 1fr) !important; padding: 16px; }
+    #view-request-modal .req-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #view-request-modal .qr-code-container { justify-self: center; }
+}
+@media (max-width: 520px) {
+    #view-request-modal .req-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ============================================================
+   v20.6 — FICHA DO VEÍCULO (Histórico da Frota)
+   ============================================================ */
+.fleet-vehicle-card { margin-bottom: 14px; padding: 16px 18px; }
+.fvc-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.fvc-head .fvc-logo {
+    width: 46px; height: 46px; border-radius: 12px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--color-gray-100); color: var(--color-secondary);
+}
+.fvc-head .fvc-logo .brand-logo { width: 30px; height: 30px; }
+.fvc-head h3 { margin: 0; font-size: 1.1rem; color: var(--color-secondary); line-height: 1.2; }
+.fvc-head p { margin: 2px 0 0; font-size: 0.82rem; color: var(--color-gray-600); }
+.fvc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.fvc-tile {
+    display: flex; flex-direction: column; gap: 2px;
+    padding: 10px 12px;
+    background: var(--color-gray-50);
+    border: 1px solid var(--color-gray-200);
+    border-left: 3px solid var(--color-primary);
+    border-radius: var(--radius-md);
+    min-width: 0;
+}
+.fvc-tile b { font-size: 1.12rem; color: var(--color-secondary); line-height: 1.2; word-break: break-word; }
+.fvc-tile span { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.4px; color: var(--color-gray-600); font-weight: 600; }
+.fvc-tile.is-cost { border-left-color: var(--color-danger); }
+.fvc-tile.is-km { border-left-color: var(--color-success); }
+.fvc-tile.is-fuel { border-left-color: var(--color-warning); }
+body.dark-theme .fvc-tile { background: #2a333e; border-color: #3a4655; }
+body.dark-theme .fvc-tile b, body.dark-theme .fvc-head h3 { color: #f1f5f9; }
+body.dark-theme .fvc-head .fvc-logo { background: #313b47; color: #e2e8f0; }

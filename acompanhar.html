@@ -773,7 +773,7 @@
 // ACOMPANHAR — consulta de status por trackingCode
 // ============================================================
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getDatabase, ref, get } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+import { getDatabase, ref, get, query, orderByChild, equalTo } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 import { firebaseConfig } from './js/firebase-config.js';
 
 // ---- Firebase init ----
@@ -871,8 +871,8 @@ async function lookup(code) {
     showView('loading');
 
     try {
-        // Busca em /signups pelo trackingCode
-        const snap = await get(ref(_db, 'signups'));
+        // Busca em /signups só pelo código informado (as regras do banco só permitem essa consulta)
+        const snap = await get(query(ref(_db, 'signups'), orderByChild('trackingCode'), equalTo(cleanCode)));
         let found = null;
         if (snap.exists()) {
             snap.forEach(child => {

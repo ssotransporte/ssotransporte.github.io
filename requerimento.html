@@ -1060,20 +1060,8 @@ document.getElementById('btn-submit')?.addEventListener('click', async () => {
     updateProgress('loading');
 
     try {
-        // 1) Verifica solicitação pendente em /signups
-        const signupsSnap = await get(ref(_db, 'signups'));
-        let existsPending = false;
-        if (signupsSnap.exists()) {
-            signupsSnap.forEach(child => {
-                const s = child.val();
-                if (s && s.email && s.email.toLowerCase() === state.data.email && s.status === 'pendente') {
-                    existsPending = true;
-                }
-            });
-        }
-        if (existsPending) {
-            throw new Error('Você já tem uma solicitação pendente. Aguarde a análise do administrador.');
-        }
+        // 1) (A conferência de solicitação duplicada é feita pela equipe na aprovação:
+        //    as regras do banco não deixam esta página pública ler a lista de cadastros.)
 
         // 2) Gera código único de acompanhamento
         state.trackingCode = generateTrackingCode();

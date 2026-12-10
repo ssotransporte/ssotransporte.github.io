@@ -99,29 +99,24 @@
             .login-right { display: none; }
         }
 
-        /* ===== ÁREA SELECT — MODAL MELHORADO ===== */
+        /* ===== SELETOR DE MÓDULO — dois botões grandes ===== */
         .area-select-overlay {
             background: rgba(15, 23, 42, 0.72) !important;
             backdrop-filter: blur(6px) !important;
             -webkit-backdrop-filter: blur(6px) !important;
         }
-        .area-select-modal-custom {
-            max-width: 720px !important;
+        #area-select-modal .area-select-modal-custom.area-pick {
+            max-width: 640px !important;
             width: 92% !important;
             border-radius: 16px !important;
             overflow: hidden !important;
             box-shadow: 0 30px 80px rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.2) !important;
             border: none !important;
             background: #ffffff !important;
-            padding: 0 !important;
-        }
-        .area-select-header-v2 {
-            padding: 32px 36px 26px;
+            padding: 34px 32px 32px !important;
             text-align: center;
-            background: #ffffff;
-            border-bottom: 1px solid #e2e8f0;
         }
-        .area-select-brand-v2 {
+        .area-pick-head {
             display: inline-flex;
             align-items: center;
             gap: 10px;
@@ -129,195 +124,85 @@
             font-weight: 800;
             letter-spacing: 3px;
             color: #0f172a;
-            margin-bottom: 20px;
+            margin-bottom: 12px;
         }
-        .area-select-brand-v2 img {
-            width: 32px;
-            height: 32px;
+        .area-pick-head img {
+            width: 34px;
+            height: 34px;
             object-fit: contain;
             background: #f1f5f9;
             border-radius: 8px;
             padding: 4px;
         }
-        .area-select-header-v2 h2 {
-            font-size: 26px;
+        .area-pick-title {
+            font-size: 24px;
             font-weight: 800;
             color: #0f172a;
-            margin: 0 0 8px;
+            margin: 0 0 24px;
             letter-spacing: -0.02em;
-            line-height: 1.2;
         }
-        .area-select-header-v2 p {
-            font-size: 14.5px;
-            color: #475569;
-            margin: 0;
-            font-weight: 500;
-            line-height: 1.5;
-        }
-        .area-select-body-v2 {
-            padding: 24px 28px 28px;
-            background: #ffffff;
-        }
-        .area-cards-grid-v2 {
+        .area-pick-grid {
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: 14px;
-            margin-bottom: 18px;
+            gap: 16px;
         }
-        .area-card-v2 {
-            background: #ffffff;
-            border: 2px solid #e2e8f0;
-            border-radius: 12px;
-            padding: 22px 20px;
-            text-align: left;
-            cursor: pointer;
-            font-family: inherit;
+        .area-pick-btn {
             display: flex;
             flex-direction: column;
-            gap: 16px;
-            position: relative;
-            transition: all 0.2s ease;
-            min-height: 200px;
-        }
-        .area-card-v2:hover {
-            border-color: #0f172a;
-            box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12);
-            transform: translateY(-2px);
-        }
-        .area-card-v2.area-card-operacoes-v2:hover {
-            border-color: #d97706;
-            box-shadow: 0 12px 28px rgba(217, 119, 6, 0.16);
-        }
-        .area-card-v2.area-card-solicitacoes-v2:hover {
-            border-color: #1e40af;
-            box-shadow: 0 12px 28px rgba(30, 64, 175, 0.16);
-        }
-        .area-card-head-v2 {
-            display: flex;
             align-items: center;
-            gap: 14px;
+            justify-content: center;
+            gap: 16px;
+            min-height: 190px;
+            padding: 24px 16px;
+            border: 2px solid #e2e8f0;
+            border-radius: 16px;
+            background: #ffffff;
+            cursor: pointer;
+            font-family: inherit;
+            transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
         }
-        .area-card-icon-v2 {
-            width: 48px;
-            height: 48px;
-            border-radius: 10px;
+        .area-pick-btn:hover,
+        .area-pick-btn:focus-visible {
+            transform: translateY(-3px);
+            box-shadow: 0 14px 30px rgba(15, 23, 42, 0.14);
+            outline: none;
+        }
+        .area-pick-icon {
+            width: 76px;
+            height: 76px;
+            border-radius: 20px;
             display: flex;
             align-items: center;
             justify-content: center;
-            flex-shrink: 0;
+            transition: background .15s ease, color .15s ease;
         }
-        .area-card-operacoes-v2 .area-card-icon-v2 {
-            background: #fef3c7;
-            color: #b45309;
-        }
-        .area-card-solicitacoes-v2 .area-card-icon-v2 {
-            background: #dbeafe;
-            color: #1e40af;
-        }
-        .area-card-icon-v2 svg {
-            width: 26px;
-            height: 26px;
-            stroke-width: 2.2;
-        }
-        .area-card-title-v2 h3 {
-            font-size: 19px;
+        .area-pick-icon .si { width: 38px; height: 38px; }
+        .area-pick-label {
+            font-size: 22px;
             font-weight: 800;
             color: #0f172a;
-            margin: 0 0 2px;
             line-height: 1.2;
-            letter-spacing: -0.02em;
         }
-        .area-card-title-v2 span {
-            font-size: 13.5px;
-            color: #475569;
-            font-weight: 500;
-            display: block;
-        }
-        .area-card-features-v2 {
-            list-style: none;
-            padding: 0;
-            margin: 0;
-            display: flex;
-            flex-direction: column;
-            gap: 7px;
-        }
-        .area-card-features-v2 li {
-            font-size: 13.5px;
-            color: #334155;
-            padding-left: 20px;
-            position: relative;
-            line-height: 1.4;
-            font-weight: 500;
-        }
-        .area-card-features-v2 li::before {
-            content: '';
-            position: absolute;
-            left: 4px;
-            top: 7px;
-            width: 6px;
-            height: 6px;
-            border-radius: 50%;
-            background: #94a3b8;
-        }
-        .area-card-operacoes-v2 .area-card-features-v2 li::before { background: #d97706; }
-        .area-card-solicitacoes-v2 .area-card-features-v2 li::before { background: #1e40af; }
-        .area-card-cta-v2 {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-            padding: 12px 16px;
-            border-radius: 8px;
-            font-size: 14px;
-            font-weight: 700;
-            background: #f1f5f9;
-            color: #0f172a;
-            margin-top: auto;
-            transition: all 0.2s ease;
-            letter-spacing: -0.005em;
-        }
-        .area-card-cta-v2 svg {
-            width: 16px;
-            height: 16px;
-            transition: transform 0.2s ease;
-        }
-        .area-card-v2:hover .area-card-cta-v2 {
-            background: #0f172a;
-            color: #ffffff;
-        }
-        .area-card-v2:hover .area-card-cta-v2 svg {
-            transform: translateX(3px);
-        }
-        .area-card-operacoes-v2:hover .area-card-cta-v2 {
-            background: #d97706;
-        }
-        .area-card-solicitacoes-v2:hover .area-card-cta-v2 {
-            background: #1e40af;
-        }
-        .area-select-footer-v2 {
-            text-align: center;
-            font-size: 12.5px;
-            color: #64748b;
-            margin: 0;
-            padding-top: 4px;
-            line-height: 1.5;
-        }
-        .area-select-footer-v2 strong {
-            color: #0f172a;
-            font-weight: 700;
-        }
+        .area-pick-solicitacoes .area-pick-icon { background: #e0ecff; color: #1d4ed8; }
+        .area-pick-operacoes .area-pick-icon { background: #fef3c7; color: #b45309; }
+        .area-pick-solicitacoes:hover, .area-pick-solicitacoes:focus-visible { border-color: #1d4ed8; }
+        .area-pick-operacoes:hover, .area-pick-operacoes:focus-visible { border-color: #d97706; }
+        .area-pick-solicitacoes:hover .area-pick-icon, .area-pick-solicitacoes:focus-visible .area-pick-icon { background: #1d4ed8; color: #fff; }
+        .area-pick-operacoes:hover .area-pick-icon, .area-pick-operacoes:focus-visible .area-pick-icon { background: #d97706; color: #fff; }
 
-        @media (max-width: 640px) {
-            .area-select-header-v2 { padding: 24px 20px 20px; }
-            .area-select-header-v2 h2 { font-size: 22px; }
-            .area-select-header-v2 p { font-size: 13px; }
-            .area-select-body-v2 { padding: 18px 16px 22px; }
-            .area-cards-grid-v2 { grid-template-columns: 1fr; gap: 12px; }
-            .area-card-v2 { padding: 18px 16px; min-height: auto; gap: 12px; }
-            .area-card-title-v2 h3 { font-size: 17px; }
-            .area-card-features-v2 { gap: 5px; }
-            .area-card-features-v2 li { font-size: 12.5px; }
-            .area-card-cta-v2 { padding: 10px 14px; font-size: 13px; }
+        body.dark-theme #area-select-modal .area-select-modal-custom.area-pick { background: #222a33 !important; }
+        body.dark-theme .area-pick-head, body.dark-theme .area-pick-title, body.dark-theme .area-pick-label { color: #f1f5f9; }
+        body.dark-theme .area-pick-head img { background: #313b47; }
+        body.dark-theme .area-pick-btn { background: #2a333e; border-color: #3a4655; }
+
+        @media (max-width: 560px) {
+            #area-select-modal .area-select-modal-custom.area-pick { padding: 26px 18px 22px !important; }
+            .area-pick-title { font-size: 20px; margin-bottom: 18px; }
+            .area-pick-grid { grid-template-columns: 1fr; gap: 12px; }
+            .area-pick-btn { flex-direction: row; justify-content: flex-start; min-height: 96px; padding: 16px 18px; gap: 16px; }
+            .area-pick-icon { width: 58px; height: 58px; border-radius: 16px; flex: none; }
+            .area-pick-icon .si { width: 30px; height: 30px; }
+            .area-pick-label { font-size: 19px; }
         }
 
         /* ===== FORM RECOLHÍVEL (área do usuário) ===== */
@@ -500,6 +385,21 @@
     </div>
 </div>
 
+<!-- ============ TELA: SESSÃO ENCERRADA POR INATIVIDADE ============ -->
+<div id="session-expired-screen" class="session-expired hidden" role="alertdialog" aria-modal="true" aria-labelledby="session-expired-title">
+    <div class="session-expired-box">
+        <img src="favicon.ico" alt="SSOT" class="session-expired-logo">
+        <div class="session-expired-icon"><svg class="si si-3x"><use href="#i-clock"/></svg></div>
+        <h2 id="session-expired-title">Sessão encerrada por inatividade</h2>
+        <p>Identificamos que você ficou um tempo sem usar o sistema. Por segurança, encerramos a sua sessão para proteger as informações da sua conta.</p>
+        <p class="session-expired-note">Se ainda estiver por aqui, é só entrar novamente. Tudo o que já estava salvo continua guardado.</p>
+        <div class="session-expired-actions">
+            <button type="button" class="btn btn-primary" id="session-expired-home" onclick="sessionExpiredHome()">Voltar para a tela inicial</button>
+            <button type="button" class="btn btn-secondary" onclick="sessionExpiredLogin()">Entrar novamente</button>
+        </div>
+    </div>
+</div>
+
 <!-- ============ MODAL: RETOMAR SESSÃO ============ -->
 <div class="modal-overlay" id="resume-modal">
     <div class="modal modal-small">
@@ -516,64 +416,23 @@
     </div>
 </div>
 
-<!-- ============ MODAL: SELECIONAR MÓDULO (V2 MELHORADO) ============ -->
+<!-- ============ MODAL: SELECIONAR MÓDULO ============ -->
 <div class="modal-overlay area-select-overlay" id="area-select-modal">
-    <div class="modal area-select-modal-custom">
-        <div class="area-select-header-v2">
-            <div class="area-select-brand-v2">
-                <img src="favicon.ico" alt="SSOT">
-                <span>SSOT</span>
-            </div>
-            <h2>Selecione o módulo</h2>
-            <p>Escolha a área de trabalho que deseja acessar</p>
+    <div class="modal area-select-modal-custom area-pick">
+        <div class="area-pick-head">
+            <img src="favicon.ico" alt="SSOT">
+            <span>SSOT</span>
         </div>
-        <div class="area-select-body-v2">
-            <div class="area-cards-grid-v2">
-                <button type="button" class="area-card-v2 area-card-operacoes-v2" onclick="selectArea('operacoes')">
-                    <div class="area-card-head-v2">
-                        <div class="area-card-icon-v2">
-                            <svg class="si"><use href="#i-route"/></svg>
-                        </div>
-                        <div class="area-card-title-v2">
-                            <h3>Operações</h3>
-                            <span>Gestão da frota</span>
-                        </div>
-                    </div>
-                    <ul class="area-card-features-v2">
-                        <li>Viagens e percursos</li>
-                        <li>Veículos e abastecimentos</li>
-                        <li>Serviços e despesas</li>
-                    </ul>
-                    <span class="area-card-cta-v2">
-                        Acessar
-                        <svg class="si"><use href="#i-arrow-right"/></svg>
-                    </span>
-                </button>
-
-                <button type="button" class="area-card-v2 area-card-solicitacoes-v2" onclick="selectArea('solicitacoes')">
-                    <div class="area-card-head-v2">
-                        <div class="area-card-icon-v2">
-                            <svg class="si"><use href="#i-clipboard"/></svg>
-                        </div>
-                        <div class="area-card-title-v2">
-                            <h3>Solicitações</h3>
-                            <span>Pedidos de transporte</span>
-                        </div>
-                    </div>
-                    <ul class="area-card-features-v2">
-                        <li>Nova solicitação</li>
-                        <li>Aprovações e status</li>
-                        <li>Agenda e relatórios</li>
-                    </ul>
-                    <span class="area-card-cta-v2">
-                        Acessar
-                        <svg class="si"><use href="#i-arrow-right"/></svg>
-                    </span>
-                </button>
-            </div>
-            <p class="area-select-footer-v2">
-                Você pode trocar de módulo pelo botão <strong>Trocar Área</strong> no topo a qualquer momento.
-            </p>
+        <h2 class="area-pick-title">Selecione o módulo</h2>
+        <div class="area-pick-grid">
+            <button type="button" class="area-pick-btn area-pick-solicitacoes" onclick="selectArea('solicitacoes')">
+                <span class="area-pick-icon"><svg class="si"><use href="#i-clipboard"/></svg></span>
+                <span class="area-pick-label">Solicitações</span>
+            </button>
+            <button type="button" class="area-pick-btn area-pick-operacoes" onclick="selectArea('operacoes')">
+                <span class="area-pick-icon"><svg class="si"><use href="#i-route"/></svg></span>
+                <span class="area-pick-label">Operações</span>
+            </button>
         </div>
     </div>
 </div>
@@ -680,16 +539,16 @@
             <picture class="login-right-picture">
                 <!--
                     Para usar imagens diferentes por tipo de tela:
-                    1. Salve como accesslogin-mobile.png, accesslogin-tablet.png, accesslogin-wide.png na raiz
+                    1. Salve como accesslogin-mobile.png, accesslogin-tablet.png, accesslogin-wide.png na pasta img
                     2. Descomente os <source> abaixo e ajuste os caminhos
                 -->
                 <!--
-                <source media="(max-width: 899px)" srcset="accesslogin-mobile.png">
-                <source media="(min-width: 900px) and (max-width: 1399px)" srcset="accesslogin-tablet.png">
-                <source media="(min-width: 1400px)" srcset="accesslogin-wide.png">
+                <source media="(max-width: 899px)" srcset="img/accesslogin-mobile.png">
+                <source media="(min-width: 900px) and (max-width: 1399px)" srcset="img/accesslogin-tablet.png">
+                <source media="(min-width: 1400px)" srcset="img/accesslogin-wide.png">
                 -->
                 <img
-                    src="imglogin18.png"
+                    src="img/imglogin18.png"
                     alt="SSOT — Sistema de Solicitações e Operações de Transporte"
                     id="login-right-image"
                     class="login-right-image"
