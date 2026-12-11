@@ -1,5 +1,7 @@
 // ============================================================
-// SSOT - MAIN (v20.6)
+// SSOT - MAIN (v20.7)
+// Alterações v20.7:
+//  - Layout para celular (menu corrigido, tabelas em cartões: mobile.js)
 // Alterações v20.6:
 //  - Desconexão por inatividade corrigida (session.js) + tela de aviso com botões
 // Alterações v20.5:
@@ -1516,6 +1518,11 @@ function setupEventListeners() {
     import('./mapa.js')
         .then((mod) => mod.initMapa())
         .catch((err) => console.warn('[SSOT] mapa.js indisponível:', err));
+
+    // Tabelas em cartões no celular (mobile.js)
+    import('./mobile.js')
+        .then((mod) => mod.initMobile())
+        .catch((err) => console.warn('[SSOT] mobile.js indisponível:', err));
 }
 
 // ============================================================

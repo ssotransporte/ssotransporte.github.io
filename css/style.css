@@ -3868,11 +3868,7 @@ body.dark-theme #admin-print-requests:hover:not(:disabled) {
    ============================================================ */
 @media (max-width: 768px) {
 
-  /* 1. Ajuste geral do corpo para não cobrir o conteúdo com a barra inferior */
-  body {
-    padding-bottom: 70px; /* altura reservada para a barra de navegação */
-    background: #f5f7fa;   /* mantém o fundo claro atual */
-  }
+  /* 1. (v20.7) O menu volta a ser a barra do topo com gaveta lateral; não há barra inferior. */
 
   /* 2. Barra de veículos no topo (faixa horizontal) */
   #mobile-vehicle-bar {
@@ -3920,68 +3916,7 @@ body.dark-theme #admin-print-requests:hover:not(:disabled) {
     color: #cbd5e1;
   }
 
-  /* 3. Navegação principal fixa na parte inferior */
-  .top-menu {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    z-index: 1100;
-    background: #ffffff;
-    border-top: 1px solid #e2e8f0;
-    box-shadow: 0 -2px 10px rgba(0,0,0,0.05);
-    padding: 8px 0;
-    height: auto;
-    display: block; /* sobrescreve o flex do desktop */
-  }
-
-  /* Esconde a barra de navegação superior original (desktop) */
-  .top-menu-nav {
-    display: none;
-  }
-
-  /* Oculta a marca e botões do topo que não são necessários na versão mobile */
-  .top-menu-left,
-  .top-menu-icons {
-    display: none;
-  }
-
-  /* Estiliza a lista de navegação que será movida para o rodapé */
-  /* Supondo que o JS renderize os itens dentro de #top-menu-list */
-  #top-menu-list {
-    display: flex;
-    justify-content: space-around;
-    align-items: center;
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    width: 100%;
-  }
-  #top-menu-list li {
-    flex: 1;
-    text-align: center;
-  }
-  #top-menu-list a {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    padding: 6px 0;
-    color: #64748b;
-    font-size: 11px;
-    font-weight: 600;
-    text-decoration: none;
-    transition: color 0.15s;
-  }
-  #top-menu-list a svg {
-    width: 22px;
-    height: 22px;
-    stroke-width: 2;
-  }
-  #top-menu-list a.active,
-  #top-menu-list a:hover {
-    color: #0f172a; /* cor de destaque atual do SSOT */
-  }
+  /* 3. (v20.7) Navegação: barra do topo + gaveta lateral (regras em RESPONSIVO / v20.7) */
 
   /* 4. Ajustes no conteúdo principal para telas pequenas */
   .main-content {
@@ -4034,10 +3969,7 @@ body.dark-theme #admin-print-requests:hover:not(:disabled) {
     border-radius: 0;
   }
 
-  /* 7. Remove o botão de menu hambúrguer (já que a navegação fica visível embaixo) */
-  .mobile-menu-btn {
-    display: none !important;
-  }
+  /* 7. (v20.7) O botão hambúrguer abre a gaveta com todas as guias. */
 }
 
 
@@ -5252,3 +5184,174 @@ body.dark-theme .session-expired-box p { color: #cbd5e1; }
 body.dark-theme .fvc-tile { background: #2a333e; border-color: #3a4655; }
 body.dark-theme .fvc-tile b, body.dark-theme .fvc-head h3 { color: #f1f5f9; }
 body.dark-theme .fvc-head .fvc-logo { background: #313b47; color: #e2e8f0; }
+
+
+/* ============================================================
+   v20.7 — CELULAR
+   Corrige o menu (a "barra inferior" antiga cobria a tela toda) e
+   deixa o site confortável no toque: barra do topo + gaveta, cabeçalho
+   compacto, tabelas em cartões, campos sem zoom e janelas em tela cheia.
+   ============================================================ */
+html { -webkit-text-size-adjust: 100%; }
+button, a, .btn, select, label { touch-action: manipulation; }
+
+@media (max-width: 900px) {
+    /* barra do topo sempre em uma linha só */
+    .top-menu { flex-wrap: nowrap; }
+    .top-menu-left { flex: none; }
+    .top-menu-icons { margin-left: auto; align-items: center; }
+    .mobile-menu-btn { display: inline-flex !important; align-items: center; justify-content: center; min-width: 40px; min-height: 40px; margin-right: 0; }
+
+    /* gaveta lateral */
+    .top-menu-nav { width: min(300px, 86vw); height: calc(100vh - 56px); height: calc(100dvh - 56px); }
+    .top-menu-nav a { padding: 14px 18px; min-height: 48px; }
+    .sidebar-overlay { top: 56px; }
+    body.menu-vertical .mobile-menu-btn { display: inline-flex !important; }
+}
+
+@media (max-width: 640px) {
+    .top-menu { min-height: 52px; }
+    .top-menu-brand img.logo-img, .top-menu-brand img.logo-img-fw { width: 30px; height: 30px; }
+    .top-menu-icons { gap: 4px; }
+    .top-menu-icons .top-icon { width: 38px; height: 38px; }
+    .top-menu-nav { top: 52px; height: calc(100vh - 52px); height: calc(100dvh - 52px); }
+    .sidebar-overlay { top: 52px; }
+
+    /* conteúdo */
+    .main-content { padding: 10px 10px 24px !important; }
+    .card { border-radius: var(--radius-lg); }
+    .card-header { padding: 12px 14px; }
+    .card-body { padding: 12px 14px; }
+
+    /* cabeçalho da página: título à esquerda, usuário à direita */
+    .header { flex-direction: row !important; align-items: center !important; flex-wrap: wrap; justify-content: space-between; gap: 8px 10px !important; padding: 10px 12px !important; margin-bottom: 10px; }
+    .header-left { flex: 1 1 0; min-width: 0; }
+    .header-left h1 { font-size: 1.05rem !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .header-right { width: auto !important; flex: none; margin-top: 0 !important; gap: 8px !important; justify-content: flex-end !important; flex-wrap: nowrap; }
+    .area-switch-btn { order: 3; flex-basis: 100%; width: 100%; justify-content: center; }
+    .header-right .logout { padding: 8px 10px; }
+    .header-right .logout span { display: none; }
+
+    /* toque confortável + sem zoom automático do iPhone nos campos */
+    .btn { min-height: 40px; }
+    .btn-sm { min-height: 36px; }
+    .form-control, input, select, textarea { font-size: 16px !important; }
+    .form-control, select.form-control, .filter-select, .filter-search input { min-height: 42px; }
+    .tabs-inner, .form-tabs, .frota-subtabs { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; flex-wrap: nowrap; }
+    .tabs-inner::-webkit-scrollbar, .form-tabs::-webkit-scrollbar, .frota-subtabs::-webkit-scrollbar { display: none; }
+    .tab-inner, .form-tab { flex: none; white-space: nowrap; }
+
+    /* ---------- TABELAS EM CARTÕES (mobile.js coloca o data-label) ---------- */
+    .table-responsive { border: 0 !important; background: transparent !important; overflow: visible !important; box-shadow: none !important; }
+    .table { display: block; width: 100%; min-width: 0 !important; border: 0 !important; background: transparent; }
+    .table thead { display: none; }
+    .table tbody { display: flex; flex-direction: column; gap: 10px; }
+    .table tbody tr {
+        display: block;
+        background: var(--color-white);
+        border: 1px solid var(--color-gray-200);
+        border-left: 4px solid var(--color-primary);
+        border-radius: var(--radius-lg);
+        padding: 6px 12px;
+        box-shadow: var(--shadow-sm);
+    }
+    .table tbody tr:hover { background: var(--color-white); }
+    /* linha de aviso ("Carregando...", "Nenhum registro") não vira cartão com faixa colorida */
+    .table tbody tr:has(> td[colspan]) { background: transparent; border: 0; border-left: 0; box-shadow: none; padding: 0; }
+    .table td {
+        display: flex !important;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 8px 0 !important;
+        border: 0 !important;
+        border-bottom: 1px dashed var(--color-gray-200) !important;
+        text-align: right;
+        white-space: normal !important;
+        word-break: break-word;
+        font-size: 0.9rem !important;
+    }
+    .table td:last-child { border-bottom: 0 !important; }
+    .table td::before {
+        content: attr(data-label);
+        flex: none;
+        max-width: 42%;
+        font-size: 0.7rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+        color: var(--color-gray-600);
+        text-align: left;
+    }
+    .table td[data-label=""]::before, .table td:not([data-label])::before { content: none; }
+    .table td[colspan] { display: block !important; text-align: center; border-bottom: 0 !important; }
+    .table td[colspan]::before { content: none; }
+    .table td.table-actions-col { display: block !important; width: 100% !important; max-width: 100% !important; min-width: 0 !important; padding-top: 10px !important; padding-bottom: 6px !important; text-align: left; }
+    .table td.table-actions-col::before { content: none; }
+    .table td.table-actions-col .action-buttons { display: flex !important; flex-direction: row !important; width: 100% !important; justify-content: stretch !important; flex-wrap: wrap; gap: 8px; }
+    .table td.table-actions-col .action-buttons .btn { flex: 1 1 auto; min-width: 0 !important; justify-content: center; white-space: nowrap; }
+    .table td .user-avatar-sm, .table td img { max-height: 40px; }
+
+    /* ---------- JANELAS ---------- */
+    .modal-overlay { padding: 0 !important; align-items: flex-end !important; }
+    .modal-overlay .modal:not(.modal-small) { width: 100% !important; max-width: 100% !important; max-height: 94vh; max-height: 94dvh; margin: 0 !important; border-radius: 16px 16px 0 0 !important; }
+    .modal-overlay .modal.modal-small { width: calc(100% - 24px) !important; max-width: 420px !important; margin: 0 auto 12px !important; border-radius: 16px !important; }
+    #area-select-modal.modal-overlay, #google-unauthorized-modal.modal-overlay, .modal-overlay.area-select-overlay { align-items: center !important; padding: 12px !important; }
+    .modal-body { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    .modal-footer { flex-wrap: wrap; gap: 8px; }
+    .modal-footer .btn { flex: 1 1 auto; justify-content: center; }
+    #view-request-modal .modal.modal-fullscreen { width: 100% !important; max-width: 100% !important; height: 100vh !important; height: 100dvh !important; max-height: 100dvh !important; border-radius: 0 !important; }
+    #view-request-modal .modal-fullscreen .modal-header h3 { font-size: 1.05rem; }
+    #view-request-modal .qr-code { width: 150px; height: 150px; }
+
+    /* ---------- NOTIFICAÇÕES (avisos que aparecem sozinhos) ---------- */
+    #notification-panel { left: 10px !important; right: 10px !important; top: 60px !important; width: auto !important; max-width: none !important; }
+
+    /* ---------- FROTA ---------- */
+    .op-item { flex-wrap: wrap; row-gap: 6px; }
+    .op-item-main { flex: 1 1 0; min-width: 0; }
+    .op-item-title, .op-item-sub { white-space: normal; overflow: visible; text-overflow: clip; }
+    .op-item-side { flex: 1 1 100%; display: flex; justify-content: space-between; align-items: baseline; text-align: left; padding-left: 50px; gap: 10px; }
+    .op-item-actions { margin-left: auto; }
+    .wl-item:not(.wl-tall) {
+        display: grid;
+        grid-template-columns: 38px minmax(0, 1fr) auto;
+        grid-template-areas: "ico main act" "side side side";
+        column-gap: 10px;
+        row-gap: 6px;
+        align-items: center;
+    }
+    .wl-item:not(.wl-tall) > .wl-ico { grid-area: ico; }
+    .wl-item:not(.wl-tall) > .wl-main { grid-area: main; }
+    .wl-item:not(.wl-tall) > .op-item-actions { grid-area: act; margin: 0; }
+    .wl-item:not(.wl-tall) > .wl-side { grid-area: side; flex-direction: row; justify-content: space-between; align-items: baseline; text-align: left; gap: 10px; padding: 6px 0 0 48px; border-top: 1px dashed var(--color-gray-200); }
+    .wl-item:not(.wl-tall) > .wl-side .wl-date { text-align: right; }
+    .wl-title, .wl-detail { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; word-break: break-word; }
+    .fleet-hero { padding: 12px; gap: 10px; }
+    .fleet-vehicle-picker { flex: 1 1 100%; max-width: none; }
+    .fleet-hero-stats { margin-left: 0; width: 100%; }
+    .fvc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .fleet-vehicle-card { padding: 12px; }
+
+    /* ---------- APRESENTAÇÃO / MAPA ---------- */
+    .pres-grid { grid-template-columns: minmax(0, 1fr) !important; }
+    .pres-viewer { padding: 8px; }
+    .mapa-top { height: 50px; padding: 0 12px; }
+    .mapa-panel { height: 58%; padding: 10px; }
+    .mapa-map-wrap { height: 42%; }
+}
+
+/* telas muito estreitas */
+@media (max-width: 360px) {
+    .top-menu-icons .top-icon { width: 34px; height: 34px; }
+    .top-menu-brand span { display: none; }
+    .header-left h1 { font-size: 0.98rem !important; }
+}
+
+/* aparelhos com "notch" (barra do topo e laterais) */
+@supports (padding: max(0px)) {
+    @media (max-width: 900px) {
+        .top-menu { padding-left: max(10px, env(safe-area-inset-left)) !important; padding-right: max(10px, env(safe-area-inset-right)) !important; }
+        .main-content { padding-left: max(10px, env(safe-area-inset-left)) !important; padding-right: max(10px, env(safe-area-inset-right)) !important; padding-bottom: max(24px, env(safe-area-inset-bottom)) !important; }
+    }
+}
