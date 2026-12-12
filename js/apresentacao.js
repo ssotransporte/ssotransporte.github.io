@@ -360,11 +360,30 @@ function fleetVehicleOptions() {
     } catch (e) { return []; }
 }
 
-// Mesmo nome de veículo (só o nome cadastrado, sem placa) em todos os slides
+// Mesmo nome de veículo (só o nome cadastrado, sem placa) em todos os slides.
+// Usa o mesmo reconhecimento da área Operações (placa, nome, palavras do nome); se ela não
+// estiver carregada, usa a lista do cadastro. Também conta os registros sem veículo ou com
+// veículo que não está no cadastro (aviso nos slides).
 function makeVehicleResolver(sheets) {
-    let list = fleetVehicleOptions().map(o => ({ label: o.label, keys: o.keys || [] }));
+    const stats = { empty: 0, unmatched: new Map() };
+    const options = fleetVehicleOptions();
+    const matcher = (options.length && typeof window.matchFleetVehicle === 'function') ? window.matchFleetVehicle : null;
 
-    if (!list.length) {
+    const clean = (raw) => String(raw == null ? '' : raw).trim().replace(/\s+/g, ' ');
+    let resolver;
+
+    if (matcher) {
+        resolver = (raw) => {
+            const t = clean(raw);
+            if (!t) { stats.empty++; return 'Sem veículo'; }
+            let o = null;
+            try { o = matcher(raw); } catch (e) { o = null; }
+            if (o) return o.label;
+            stats.unmatched.set(t, (stats.unmatched.get(t) || 0) + 1);
+            return t;
+        };
+    } else {
+        const list = [];
         const sh = sheets?.veiculos;
         if (sh && sh.rows && sh.rows.length) {
             const h = sh.headers || [];
@@ -378,16 +397,20 @@ function makeVehicleResolver(sheets) {
                 list.push({ label, keys: [compact(placa), compact(nome)].filter(Boolean) });
             });
         }
+        const match = (keys, n) => keys.some(k => k && (n === k || (k.length >= 5 && n.includes(k))));
+        resolver = (raw) => {
+            const t = clean(raw);
+            if (!t) { stats.empty++; return 'Sem veículo'; }
+            const n = compact(t);
+            const o = list.find(x => match(x.keys, n));
+            if (o) return o.label;
+            if (list.length) stats.unmatched.set(t, (stats.unmatched.get(t) || 0) + 1);
+            return t;
+        };
     }
 
-    const match = (keys, n) => keys.some(k => k && (n === k || (k.length >= 5 && n.includes(k))));
-    return (raw) => {
-        const t = String(raw == null ? '' : raw).trim().replace(/\s+/g, ' ');
-        if (!t) return 'Sem veículo';
-        const n = compact(t);
-        const o = list.find(x => match(x.keys, n));
-        return o ? o.label : t;
-    };
+    resolver.stats = stats;
+    return resolver;
 }
 
 // Percorre uma planilha respeitando o período e anota o que existe (para explicar
@@ -471,6 +494,20 @@ function outOfRangeText(range, noun, infos) {
 function headersText(h) {
     const list = (h || []).map(x => String(x || '').trim()).filter(Boolean);
     return list.length ? ` Colunas encontradas: ${truncate(list.join(', '), 120)}.` : '';
+}
+
+// Aviso curto para os slides: registros que não puderam ser ligados a um veículo
+function qualityNote(fleet) {
+    const q = fleet && fleet.quality;
+    if (!q) return '';
+    const unknown = q.naoIdentificados.reduce((a, x) => a + x.qtd, 0);
+    const parts = [];
+    if (q.semVeiculo > 0) parts.push(`${nf(q.semVeiculo)} sem veículo informado`);
+    if (unknown > 0) {
+        const nomes = q.naoIdentificados.slice(0, 3).map(x => x.nome).join(', ');
+        parts.push(`${nf(unknown)} com veículo fora do cadastro (${truncate(nomes, 50)})`);
+    }
+    return parts.length ? `Atenção: ${parts.join(' · ')}.` : '';
 }
 
 function collectFleet(range) {
@@ -615,7 +652,13 @@ function collectFleet(range) {
             despesas: { count: desp.count, total: desp.total },
             custos: { combustivel, servicos, despesas, total: custoTotal },
             destinos,
-            ranking
+            ranking,
+            quality: {
+                semVeiculo: resolve.stats.empty,
+                naoIdentificados: Array.from(resolve.stats.unmatched.entries())
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([nome, qtd]) => ({ nome, qtd }))
+            }
         }
     };
 }
@@ -779,6 +822,7 @@ function previewSlideHtmlInner(s) {
                     </div>
                     <div class="pres-km-chart">${barsHtml(km.vehicles.slice(0, 8), 'km', 'km')}</div>
                 </div>
+                ${qualityNote(fleet) ? `<div class="pres-note">${escapeHtml(qualityNote(fleet))}</div>` : ''}
             </div>`;
 
         case 'frota': {
@@ -842,7 +886,7 @@ function previewSlideHtmlInner(s) {
                 <td>${brlCompact(r.cost)}</td><td>${r.costPerKm ? brl(r.costPerKm) : '—'}</td><td>${r.kmPerLiter ? nf(r.kmPerLiter, 1) : '—'}</td></tr>`).join('');
             return shell('Ranking de veículos', `<div class="pres-body"><table class="pres-table">
                 <thead><tr><th>Veículo</th><th>Km</th><th>Perc.</th><th>Litros</th><th>Custo</th><th>R$/km</th><th>Km/L</th></tr></thead>
-                <tbody>${rowsHtml}</tbody></table></div>`);
+                <tbody>${rowsHtml}</tbody></table>${qualityNote(fleet) ? `<div class="pres-note">${escapeHtml(qualityNote(fleet))}</div>` : ''}</div>`);
         }
 
     }
@@ -1077,6 +1121,7 @@ function drawSlideBody(pptx, slide, s) {
             if (km.vehicles.length > 10) {
                 put(slide, `+ ${km.vehicles.length - 10} veículos não exibidos`, { x: X + 3.9, y: 5.95, w: W - 3.9, h: 0.3, fontSize: 11, color: COLOR.muted, align: 'right' });
             }
+            if (qualityNote(fleet)) put(slide, qualityNote(fleet), { x: X, y: 6.3, w: 8.6, h: 0.3, fontSize: 11, color: COLOR.red });
             break;
         }
 
@@ -1158,6 +1203,7 @@ function drawSlideBody(pptx, slide, s) {
             }));
             put(slide, 'R$/km = custo total (combustível + serviços + despesas) ÷ km rodados · Km/L = km ÷ litros abastecidos',
                 { x: X, y: 5.95, w: W, h: 0.3, fontSize: 11, color: COLOR.muted });
+            if (qualityNote(fleet)) put(slide, qualityNote(fleet), { x: X, y: 6.3, w: 8.6, h: 0.3, fontSize: 11, color: COLOR.red });
             break;
         }
     }
@@ -1296,6 +1342,8 @@ function injectPreviewStyle() {
         .pres-table th { background: #C0504D; }
         .pres-table td { border-bottom-color: #E6D8C3; }
         .pres-table tbody tr:nth-child(even) td { background: #FBF1E0; }
+
+        .pres-note { position: absolute; left: 10cqw; bottom: 8cqw; right: 20cqw; font-size: 1.1cqw; color: #C0504D; }
 
         /* logo e rodapé dos slides de dados */
         .pres-logo { position: absolute; left: 86.8cqw; top: 47.5cqw; width: 8.75cqw; pointer-events: none; }

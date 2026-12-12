@@ -92,7 +92,7 @@ let _unsub = null;
 let _firebaseReady = false;
 let _viewMode = 'cards';
 let _optsOpen = false;
-let _vehicleKey = 'all';          // veículo escolhido no topo ('all' = todos)
+let _vehicleKey = 'all';          // veículo escolhido no topo ('all' só quando não há veículos cadastrados)
 let _vehMenuOpen = false;
 let _addMenuOpen = false;          // menu Adicionar (5 tipos) da guia Histórico
 let _histType = 'all';            // filtro de tipo no Histórico ('all' ou sheetKey)
@@ -208,6 +208,12 @@ function bindGlobals() {
     window.fleetExcelClearSort = clearSort;
     window.fleetExcelSetView   = setViewMode;
     window.getFleetVehicleOptions   = getVehicleOptions;
+    window.matchFleetVehicle        = findVehicleOption;
+    // o veículo padrão mudou nas Configurações: volta a escolher o padrão
+    window.__onDefaultVehicleChanged = function () {
+        _vehicleKey = 'all';
+        if (document.getElementById('frota-panels')) renderActivePanel();
+    };
     window.fleetExcelToggleVehicles = toggleVehicleMenu;
     window.fleetExcelPickVehicle    = pickVehicle;
     window.fleetExcelToggleChk      = toggleChecklist;
@@ -323,7 +329,19 @@ function switchTab(key) {
     renderActivePanel();
 }
 
+// Sempre há um veículo escolhido: o padrão das Configurações (ou o primeiro da lista)
+function ensureVehicleSelected() {
+    const opts = getVehicleOptions();
+    if (!opts.length) return;
+    if (opts.some(o => o.id === _vehicleKey)) return;
+    let pref = '';
+    try { pref = typeof window.getDefaultFleetVehicle === 'function' ? (window.getDefaultFleetVehicle() || '') : ''; } catch (e) { /* sem preferência */ }
+    const byPref = pref && opts.find(o => o.id === pref || normKey(o.label) === normKey(pref));
+    _vehicleKey = (byPref || opts[0]).id;
+}
+
 function renderActivePanel() {
+    ensureVehicleSelected();
     const container = document.getElementById('frota-panels');
     if (!container) return;
     const aba = ABAS[_activeAba];
@@ -637,8 +655,72 @@ const dec = (n, d = 1) => n.toLocaleString('pt-BR', { maximumFractionDigits: d }
 // ---- Veículos (cadastro + citados nos registros) ----
 let _vehCache = { src: null, opts: [] };
 
+// ---- Reconhecimento do veículo de cada registro ----
+// O nome do veículo nos registros nem sempre é igual ao do cadastro (placa com hífen,
+// só o modelo, nome mais curto/longo...). Por isso a ligação é feita em etapas:
+//   1) igual à placa ou ao nome cadastrado
+//   2) a placa aparece dentro do texto
+//   3) as palavras do nome batem (uma lista contida na outra) — só vale se for UM veículo
+const VEH_STOP = new Set(['de', 'do', 'da', 'dos', 'das', 'e', 'placa', 'veiculo', 'carro', 'viatura', 'vtr', 'hsf']);
+const PLATE_RE = /[a-z]{3}\d[a-z0-9]\d{2}/;
+
+function vehTokens(raw) {
+    return String(raw ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .split(/[^a-z0-9]+/).filter(t => t.length >= 2 && !VEH_STOP.has(t));
+}
+
 function keysMatch(keys, n) {
     return keys.some(k => k && (n === k || (k.length >= 5 && n.includes(k))));
+}
+
+function matchAgainst(opts, raw) {
+    const n = normKey(raw);
+    if (!n || !opts.length) return null;
+
+    // 1) exato
+    const exact = opts.filter(o => o.keys.includes(n));
+    if (exact.length === 1) return exact[0];
+    if (exact.length > 1) return null;
+
+    // 2) placa dentro do texto
+    const pm = n.match(PLATE_RE);
+    if (pm) {
+        const byPlate = opts.filter(o => o.plateKey && o.plateKey === pm[0]);
+        if (byPlate.length === 1) return byPlate[0];
+    }
+
+    // 3) palavras do nome
+    const vt = vehTokens(raw);
+    if (vt.length) {
+        let best = [], bestShared = 0;
+        opts.forEach(o => {
+            if (!o.tokens || !o.tokens.size) return;
+            const shared = vt.filter(t => o.tokens.has(t)).length;
+            if (!shared) return;
+            const allRaw = shared === vt.length;                 // tudo que está no registro existe no cadastro
+            const allOpt = shared === o.tokens.size;             // tudo que está no cadastro existe no registro
+            if (!(allRaw || allOpt)) return;
+            if (shared > bestShared) { best = [o]; bestShared = shared; }
+            else if (shared === bestShared) best.push(o);
+        });
+        if (best.length === 1) return best[0];
+        if (best.length > 1) return null;                        // ambíguo: não chuta
+    }
+
+    // 4) regra antiga (nome do cadastro dentro do texto)
+    const loose = opts.filter(o => keysMatch(o.keys, n));
+    return loose.length === 1 ? loose[0] : null;
+}
+
+let _matchCache = { src: null, map: new Map() };
+function findVehicleOption(raw) {
+    const n = normKey(raw);
+    if (!n) return null;
+    if (_matchCache.src !== _data) _matchCache = { src: _data, map: new Map() };
+    if (_matchCache.map.has(n)) return _matchCache.map.get(n);
+    const o = matchAgainst(getVehicleOptions(), raw);
+    _matchCache.map.set(n, o);
+    return o;
 }
 
 function getVehicleOptions() {
@@ -665,7 +747,14 @@ function getVehicleOptions() {
         const id = keys[0] || normKey(label);
         if (seen.has(id)) return;
         seen.add(id);
-        opts.push({ id, label, plate: placa, brand: Brands.detectBrand({ marca, nome: nome || label }), keys: keys.length ? keys : [normKey(label)] });
+        opts.push({
+            id, label, plate: placa,
+            brand: Brands.detectBrand({ marca, nome: nome || label }),
+            keys: keys.length ? keys : [normKey(label)],
+            plateKey: normKey(placa),
+            tokens: new Set(vehTokens(nome || label)),
+            registered: true
+        });
     });
 
     // veículos citados nos registros, mas que não estão no cadastro
@@ -678,9 +767,9 @@ function getVehicleOptions() {
             const raw = String(row[i] ?? '').trim();
             if (!raw) return;
             const n = normKey(raw);
-            if (seen.has(n) || opts.some(o => keysMatch(o.keys, n))) return;
+            if (seen.has(n) || matchAgainst(opts, raw)) return;
             seen.add(n);
-            opts.push({ id: n, label: Brands.vehicleDisplayName(raw, raw), plate: '', brand: Brands.detectBrand({ nome: raw }), keys: [n] });
+            opts.push({ id: n, label: Brands.vehicleDisplayName(raw, raw), plate: '', brand: Brands.detectBrand({ nome: raw }), keys: [n], plateKey: '', tokens: new Set(vehTokens(raw)) });
         });
     });
 
@@ -689,15 +778,15 @@ function getVehicleOptions() {
     opts.forEach(o => { const k = normKey(o.label); count[k] = (count[k] || 0) + 1; });
     opts.forEach(o => { if (count[normKey(o.label)] > 1 && o.plate) o.label = `${o.label} (${o.plate})`; });
 
-    opts.sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
+    // cadastrados primeiro (o primeiro da lista vira o padrão); depois os só citados nos registros
+    opts.sort((a, b) => ((b.registered ? 1 : 0) - (a.registered ? 1 : 0)) || a.label.localeCompare(b.label, 'pt-BR'));
     _vehCache = { src: _data, opts };
     return opts;
 }
 
 function vehicleLabelFor(raw) {
-    const n = normKey(raw);
-    if (!n) return '';
-    const o = getVehicleOptions().find(x => keysMatch(x.keys, n));
+    if (!normKey(raw)) return '';
+    const o = findVehicleOption(raw);
     return o ? o.label : String(raw).trim();
 }
 
@@ -711,7 +800,8 @@ function rowMatchesVehicle(sheetKey, headers, row, opt) {
     let i = colBy(headers, VEH_COL_ALIASES, false);
     if (i < 0) i = colBy(headers, ['veiculo', 'placa', 'viatura'], true);
     if (i < 0) return false;
-    return keysMatch(opt.keys, normKey(row[i]));
+    const found = findVehicleOption(row[i]);
+    return !!found && found.id === opt.id;
 }
 
 // ---- Resumo de cada registro (título, detalhe, valor, data) ----
@@ -836,7 +926,7 @@ function heroStats(sheetKey, headers, filtered) {
 function renderHero(sheetKey, headers, filtered) {
     const opts = getVehicleOptions();
     const cur = opts.find(o => o.id === _vehicleKey);
-    const name = cur ? cur.label : 'Todos os veículos';
+    const name = cur ? cur.label : (opts.length ? 'Selecione' : 'Nenhum veículo cadastrado');
     const stats = heroStats(sheetKey, headers, filtered);
 
     return `
@@ -853,8 +943,6 @@ function renderHero(sheetKey, headers, filtered) {
                 ${stats.map(s => `<div class="fleet-hero-stat"><b>${escapeHtml(s.value)}</b><span>${escapeHtml(s.label)}</span></div>`).join('')}
             </div>` : ''}
             <div class="fleet-vehicle-menu ${_vehMenuOpen ? '' : 'hidden'}" id="fleet-vehicle-menu" role="listbox">
-                <button type="button" class="fleet-vehicle-option ${_vehicleKey === 'all' ? 'active' : ''}"
-                        onclick="window.fleetExcelPickVehicle('all')">Todos os veículos</button>
                 ${opts.map((o, i) => `
                 <button type="button" class="fleet-vehicle-option ${o.id === _vehicleKey ? 'active' : ''}"
                         onclick="window.fleetExcelPickVehicle(${i})">
@@ -873,7 +961,7 @@ function toggleVehicleMenu() {
 
 function pickVehicle(which) {
     const opts = getVehicleOptions();
-    _vehicleKey = (which === 'all' || !opts[which]) ? 'all' : opts[which].id;
+    if (opts[which]) _vehicleKey = opts[which].id;
     _vehMenuOpen = false;
     _page = 0;
     renderActivePanel();
@@ -950,79 +1038,6 @@ function renderPickVehicle() {
         </div>`;
 }
 
-// ---- Ficha do veículo escolhido: números de todas as planilhas ----
-function vehicleRows(sheetKey, opt) {
-    const sd = _data[sheetKey];
-    if (!sd || !Array.isArray(sd.headers) || !sd.headers.length) return { headers: [], rows: [] };
-    return { headers: sd.headers, rows: (sd.rows || []).filter(r => rowMatchesVehicle(sheetKey, sd.headers, r, opt)) };
-}
-
-function sumColumn(headers, rows, names) {
-    const i = colBy(headers, names, true);
-    if (i < 0) return null;
-    let t = 0, any = false;
-    rows.forEach(r => { const n = parseNumeric(r[i]); if (n !== null) { t += n; any = true; } });
-    return any ? t : null;
-}
-
-function renderVehicleCard(opt) {
-    const per = vehicleRows('percursos', opt);
-    const abs = vehicleRows('abastecimentos', opt);
-    const srv = vehicleRows('servicos', opt);
-    const dsp = vehicleRows('despesas', opt);
-    const money = ['valor_total', 'valor', 'total', 'custo', 'preco'];
-
-    const c = getViagemCols(per.headers);
-    let km = 0, anyKm = false;
-    per.rows.forEach(r => {
-        const k = computeKm(c, r);
-        if (k.total !== null) { km += k.total; anyKm = true; }
-    });
-
-    const litros = sumColumn(abs.headers, abs.rows, ['litros', 'litro', 'qtd_litros', 'quantidade_litros']);
-    const fuel = sumColumn(abs.headers, abs.rows, money);
-    const serv = sumColumn(srv.headers, srv.rows, money);
-    const desp = sumColumn(dsp.headers, dsp.rows, money);
-    const cost = (fuel || 0) + (serv || 0) + (desp || 0);
-
-    let last = NO_DATE;
-    [['percursos', per], ['abastecimentos', abs], ['servicos', srv], ['despesas', dsp]].forEach(([sk, d]) => {
-        if (!d.headers.length) return;
-        const iDate = dateIndexFor(sk, d.headers);
-        const iHora = colBy(d.headers, HORA_COLS, false);
-        d.rows.forEach(r => { const ts = rowTimestamp(r, iDate, iHora); if (ts > last) last = ts; });
-    });
-
-    const lastOdo = lastOdometerFor(opt.plate || opt.label);
-    const tiles = [
-        { v: String(per.rows.length), l: 'Percursos', cls: '' },
-        { v: anyKm ? formatKm(km) : '—', l: 'Km rodados', cls: 'is-km' },
-        { v: lastOdo > 0 ? formatKm(lastOdo) : '—', l: 'Último odômetro', cls: '' },
-        { v: String(abs.rows.length), l: 'Abastecimentos', cls: 'is-fuel' },
-        { v: litros !== null ? `${dec(litros, 1)} L` : '—', l: 'Litros', cls: 'is-fuel' },
-        { v: fuel !== null ? brl(fuel) : '—', l: 'Combustível', cls: 'is-cost' },
-        { v: serv !== null ? brl(serv) : '—', l: `Serviços (${srv.rows.length})`, cls: 'is-cost' },
-        { v: desp !== null ? brl(desp) : '—', l: `Despesas (${dsp.rows.length})`, cls: 'is-cost' },
-        { v: cost > 0 ? brl(cost) : '—', l: 'Custo total', cls: 'is-cost' },
-        { v: anyKm && cost > 0 && km > 0 ? brl(cost / km) : '—', l: 'Custo por km', cls: 'is-cost' },
-        { v: last > NO_DATE ? fmtBR(new Date(last)) : '—', l: 'Último registro', cls: '' }
-    ];
-
-    return `
-        <div class="fleet-vehicle-card card card-elevated">
-            <div class="fvc-head">
-                <span class="fvc-logo">${Brands.brandLogoHtml(opt.brand)}</span>
-                <div>
-                    <h3>${escapeHtml(opt.label)}</h3>
-                    <p>${opt.plate ? `Placa ${escapeHtml(opt.plate)}` : 'Resumo do veículo'}</p>
-                </div>
-            </div>
-            <div class="fvc-grid">
-                ${tiles.map(t => `<div class="fvc-tile ${t.cls}"><b>${escapeHtml(t.v)}</b><span>${escapeHtml(t.l)}</span></div>`).join('')}
-            </div>
-        </div>`;
-}
-
 function renderHistoryPanel() {
     const opt = _vehicleKey !== 'all' ? getVehicleOptions().find(o => o.id === _vehicleKey) : null;
     const term = _searchTerm.trim().toLowerCase();
@@ -1087,7 +1102,7 @@ function renderHistoryPanel() {
         ? `<div class="fleet-empty-state"><svg class="si si-3x"><use href="#i-history"/></svg><h3>Nenhum dado ainda</h3><p>Importe a planilha da frota para ver o histórico.</p></div>`
         : total === 0
         ? `<div class="fleet-empty-state"><svg class="si si-3x"><use href="#i-history"/></svg><h3>Nenhum registro</h3><p>${(_searchTerm || opt) ? 'Nada encontrado para essa pesquisa ou veículo.' : 'Clique em <strong>Adicionar</strong> para incluir o primeiro registro.'}</p></div>`
-        : `<div class="wl-list">${listHtml}</div>`;
+        : `<div class="wl-list fleet-road">${listHtml}</div>`;
 
     const pagination = (totalPages > 1 && total > 0) ? `
         <div class="fleet-pagination">
@@ -1127,7 +1142,7 @@ function renderHistoryPanel() {
 
     return `
         <div class="fleet-split">
-            <div class="fleet-split-main">${renderHero('historico', [], [])}${opt ? renderVehicleCard(opt) : ''}${cardHtml}</div>
+            <div class="fleet-split-main">${renderHero('historico', [], [])}${cardHtml}</div>
             <aside class="fleet-split-side card card-elevated" id="fleet-reminders-panel"></aside>
         </div>`;
 }
@@ -1430,7 +1445,7 @@ function renderWebappList(key, aba, headers, pageItems) {
             : renderWebappItem(key, item, sum);
     });
 
-    return `<div class="wl-list">${html}</div>`;
+    return `<div class="wl-list${sheetKey === 'percursos' ? ' fleet-road' : ''}">${html}</div>`;
 }
 
 function renderWebappItem(key, item, sum) {

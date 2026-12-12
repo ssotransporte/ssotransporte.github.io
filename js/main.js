@@ -1,5 +1,8 @@
 // ============================================================
-// SSOT - MAIN (v20.7)
+// SSOT - MAIN (v20.8)
+// Alterações v20.8:
+//  - Divisórias do menu (linha + categoria) e Configurações em divisões
+//  - Veículo padrão da área Operações
 // Alterações v20.7:
 //  - Layout para celular (menu corrigido, tabelas em cartões: mobile.js)
 // Alterações v20.6:
@@ -56,7 +59,9 @@ import * as Apresentacao from './apresentacao.js';
 let SitePrefs = {
     setSitePrefsContext() {}, async subscribeSitePrefs() {}, unsubscribeSitePrefs() {},
     applyTheme() {}, setupSidebarToggle() {}, renderThemeSettings() {},
-    getRoleHiddenTabs() { return []; }, getRoleTabsMeta() { return {}; }, async saveRoleHiddenTabs() { return false; }
+    getRoleHiddenTabs() { return []; }, getRoleTabsMeta() { return {}; }, async saveRoleHiddenTabs() { return false; },
+    getMenuDividers() { return {}; }, async saveMenuDividers() { return false; },
+    getDefaultVehicle() { return ''; }, async saveDefaultVehicle() { return false; }
 };
 const _sitePrefsReady = import('./site-prefs.js')
     .then((m) => { SitePrefs = m; })
@@ -364,6 +369,168 @@ const MOBILE_TABS = [
 // Para o perfil Setor, Dashboard e Histórico ficam sempre liberadas (são as telas iniciais)
 const ROLE_LOCKED_TABS = ['admin-dashboard', 'historico'];
 
+// ============================================================
+// DIVISÓRIAS DO MENU (linha + nome da categoria em cima de uma guia)
+// ============================================================
+function dividerHtml(tabId) {
+    const d = SitePrefs.getMenuDividers ? SitePrefs.getMenuDividers() : {};
+    if (!Object.prototype.hasOwnProperty.call(d, tabId)) return '';
+    const label = String(d[tabId] || '').trim();
+    return `<li class="menu-divider${label ? '' : ' is-plain'}" role="separator">${label ? `<span class="menu-divider-label">${escapeHtml(label)}</span>` : ''}</li>`;
+}
+
+// guias da área aberta que aparecem no menu (para escolher onde colocar divisórias)
+function currentAreaTabs() {
+    const area = _areaMode === 'operacoes' ? 'operacoes' : 'solicitacoes';
+    return ALL_ADMIN_TABS.filter(t => (t.area === area || t.area === 'both') && !isTabHidden(t.id));
+}
+
+function renderMenuDividersUI() {
+    const box = document.getElementById('menu-dividers-container');
+    if (!box) return;
+    if (!_areaMode) {
+        box.innerHTML = '<p class="notes-empty">Abra uma área para configurar as divisórias.</p>';
+        return;
+    }
+
+    const dividers = SitePrefs.getMenuDividers ? SitePrefs.getMenuDividers() : {};
+    const tabs = currentAreaTabs();
+
+    box.innerHTML = `
+        <p class="tv-note">Coloque uma linha com o nome de uma categoria em cima de qualquer guia do menu.
+        Exemplo: "Gestão" em cima de Histórico e "Sistema" em cima de Configurações.
+        Fica salvo na sua conta e vale para ${_areaMode === 'operacoes' ? 'a área Operações' : 'a área Solicitações'}.</p>
+        <div class="md-list">
+            ${tabs.map(t => {
+                const on = Object.prototype.hasOwnProperty.call(dividers, t.id);
+                return `
+                <div class="md-row${on ? ' is-on' : ''}" data-md-row="${t.id}">
+                    <label class="md-toggle">
+                        <input type="checkbox" data-md-toggle="${t.id}" ${on ? 'checked' : ''}>
+                        <svg class="si"><use href="#${t.icon}"/></svg>
+                        <span>Linha em cima de <b>${escapeHtml(t.label)}</b></span>
+                    </label>
+                    <input type="text" class="form-control md-input" data-md-input="${t.id}" maxlength="30"
+                           placeholder="Nome da categoria (opcional)" value="${escapeHtml(on ? (dividers[t.id] || '') : '')}" ${on ? '' : 'disabled'}>
+                </div>`;
+            }).join('')}
+        </div>
+        <div class="theme-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="md-save"><svg class="si"><use href="#i-save"/></svg> Salvar divisórias</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="md-clear">Remover todas</button>
+        </div>`;
+
+    box.querySelectorAll('[data-md-toggle]').forEach(cb => {
+        cb.addEventListener('change', () => {
+            const id = cb.getAttribute('data-md-toggle');
+            const input = box.querySelector(`[data-md-input="${id}"]`);
+            box.querySelector(`[data-md-row="${id}"]`)?.classList.toggle('is-on', cb.checked);
+            if (input) { input.disabled = !cb.checked; if (cb.checked) input.focus(); }
+        });
+    });
+
+    const collect = () => {
+        // mantém divisórias de guias que não aparecem nesta lista (outra área)
+        const map = {};
+        const listed = new Set(tabs.map(t => t.id));
+        Object.entries(dividers).forEach(([id, name]) => { if (!listed.has(id)) map[id] = name; });
+        box.querySelectorAll('[data-md-toggle]').forEach(cb => {
+            if (!cb.checked) return;
+            const id = cb.getAttribute('data-md-toggle');
+            map[id] = box.querySelector(`[data-md-input="${id}"]`)?.value || '';
+        });
+        return map;
+    };
+
+    document.getElementById('md-save')?.addEventListener('click', async () => {
+        const ok = await SitePrefs.saveMenuDividers(collect());
+        if (ok) showNotification('Salvo', 'Divisórias do menu atualizadas.', 'success', 1800);
+    });
+    document.getElementById('md-clear')?.addEventListener('click', async () => {
+        const keep = {};
+        const listed = new Set(tabs.map(t => t.id));
+        Object.entries(dividers).forEach(([id, name]) => { if (!listed.has(id)) keep[id] = name; });
+        const ok = await SitePrefs.saveMenuDividers(keep);
+        if (ok) showNotification('Salvo', 'Divisórias removidas.', 'success', 1800);
+    });
+}
+
+// o menu se refaz sozinho quando as divisórias mudam (inclusive vindas de outro aparelho)
+window.__onMenuDividersChanged = function () {
+    if (!currentUser) return;
+    try {
+        if (_areaMode) renderAdminMenu();
+        renderMenuDividersUI();
+    } catch (e) { console.warn('[SSOT] divisórias:', e); }
+};
+
+// ============================================================
+// CONFIGURAÇÕES EM DIVISÕES (abas internas)
+// ============================================================
+function renderDefaultVehicleUI() {
+    const box = document.getElementById('default-vehicle-container');
+    if (!box) return;
+    const opts = typeof window.getFleetVehicleOptions === 'function' ? window.getFleetVehicleOptions() : [];
+    const cur = SitePrefs.getDefaultVehicle ? SitePrefs.getDefaultVehicle() : '';
+
+    if (!opts.length) {
+        box.innerHTML = '<p class="notes-empty">Nenhum veículo encontrado ainda. Abra a área Operações e cadastre os veículos na guia Veículos.</p>';
+        return;
+    }
+
+    box.innerHTML = `
+        <div class="form-group">
+            <label for="default-vehicle-select">Veículo que já vem selecionado</label>
+            <select id="default-vehicle-select" class="form-control">
+                <option value="">Primeiro da lista</option>
+                ${opts.map(o => `<option value="${escapeHtml(o.id)}" ${o.id === cur ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('')}
+            </select>
+            <small class="form-hint">Vale para as guias Histórico e Percursos da área Operações. Fica salvo na sua conta.</small>
+        </div>`;
+
+    box.querySelector('select').addEventListener('change', async (e) => {
+        const ok = await SitePrefs.saveDefaultVehicle(e.target.value);
+        if (ok) showNotification('Salvo', 'Veículo padrão atualizado.', 'success', 1800);
+    });
+}
+
+function showSettingsPane(name) {
+    const nav = document.getElementById('settings-tabs');
+    if (!nav) return;
+    let target = name;
+    const btn = nav.querySelector(`[data-settings-pane="${target}"]`);
+    if (!btn || btn.classList.contains('hidden')) target = 'aparencia';
+
+    nav.querySelectorAll('[data-settings-pane]').forEach(b => {
+        b.classList.toggle('active', b.getAttribute('data-settings-pane') === target);
+    });
+    document.querySelectorAll('.settings-pane').forEach(p => {
+        p.classList.toggle('active', p.getAttribute('data-settings-pane-content') === target);
+    });
+    try { sessionStorage.setItem('ssot_settings_pane', target); } catch (e) {}
+
+    if (target === 'frota') renderDefaultVehicleUI();
+    if (target === 'menu') renderMenuDividersUI();
+}
+
+function openSettingsPanes() {
+    const nav = document.getElementById('settings-tabs');
+    if (!nav) return;
+    if (!nav.dataset.bound) {
+        nav.dataset.bound = '1';
+        nav.addEventListener('click', (e) => {
+            const b = e.target.closest('[data-settings-pane]');
+            if (b) showSettingsPane(b.getAttribute('data-settings-pane'));
+        });
+    }
+    // "Frota" só faz sentido na área Operações
+    nav.querySelector('[data-settings-pane="frota"]')?.classList.toggle('hidden', _areaMode !== 'operacoes');
+
+    let last = 'aparencia';
+    try { last = sessionStorage.getItem('ssot_settings_pane') || last; } catch (e) {}
+    showSettingsPane(last);
+}
+
 function renderTabsVisibilityUI() {
     const container = document.getElementById('tabs-visibility-container');
     if (!container) return;
@@ -475,6 +642,7 @@ window.__onTabAccessChanged = function () {
         }
         const box = document.getElementById('tabs-visibility-container');
         if (box && box.children.length) renderTabsVisibilityUI();
+        renderMenuDividersUI();
     } catch (e) { console.warn('[SSOT] guias:', e); }
 };
 
@@ -981,7 +1149,7 @@ function renderOperacoesMenu() {
 
     menu.innerHTML = visible.map(t => {
         const attr = t.isTab ? `data-tab="${t.id}"` : `data-fleet-tab="${t.id}"`;
-        return `<li><a href="#" ${attr} title="${t.label}"><svg class="si si-fw"><use href="#${t.icon}"/></svg><span class="menu-label">${t.label}</span></a></li>`;
+        return dividerHtml(t.id) + `<li><a href="#" ${attr} title="${t.label}"><svg class="si si-fw"><use href="#${t.icon}"/></svg><span class="menu-label">${t.label}</span></a></li>`;
     }).join('');
 
     menu.querySelectorAll('[data-fleet-tab]').forEach(a => {
@@ -1079,6 +1247,7 @@ function renderAdminMenu() {
     const visible = defs.filter(t => !isTabHidden(t.id));
 
     menu.innerHTML = visible.map(t =>
+        dividerHtml(t.id) +
         `<li><a href="#" data-tab="${t.id}" title="${t.label}"><svg class="si si-fw"><use href="#${t.icon}"/></svg><span class="menu-label">${t.label}</span></a></li>`
     ).join('');
 
@@ -1173,6 +1342,7 @@ export function gotoAdminTab(tabId) {
             if (sel) sel.value = getMenuLayout();
             renderTabsVisibilityUI();
             try { SitePrefs.renderThemeSettings(); } catch (e) { console.error('[SSOT] cores:', e); }
+            openSettingsPanes();
             break;
         case 'admin-frota':
             try { FleetExcel.initFleetExcel(); } catch (e) { console.error('[SSOT] Frota Excel:', e); }

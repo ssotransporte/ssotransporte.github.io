@@ -5355,3 +5355,130 @@ button, a, .btn, select, label { touch-action: manipulation; }
         .main-content { padding-left: max(10px, env(safe-area-inset-left)) !important; padding-right: max(10px, env(safe-area-inset-right)) !important; padding-bottom: max(24px, env(safe-area-inset-bottom)) !important; }
     }
 }
+
+
+/* ============================================================
+   v20.8 — CONFIGURAÇÕES EM DIVISÕES / DIVISÓRIAS DO MENU / ESTRADA
+   ============================================================ */
+
+/* ---------- Configurações: abas internas ---------- */
+.settings-tabs {
+    display: flex;
+    gap: 4px;
+    margin: 0 0 18px;
+    padding: 4px;
+    background: var(--color-gray-100);
+    border-radius: var(--radius-lg);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+}
+.settings-tabs::-webkit-scrollbar { display: none; }
+.settings-tabs .tab-inner { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.settings-tabs .tab-inner.hidden { display: none; }
+.settings-pane { display: none; }
+.settings-pane.active { display: block; animation: settingsPaneIn .18s ease; }
+@keyframes settingsPaneIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+body.dark-theme .settings-tabs { background: #2a333e; }
+
+/* ---------- Configurações: divisórias do menu ---------- */
+.md-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.md-row {
+    display: grid;
+    grid-template-columns: minmax(180px, 1fr) minmax(160px, 1fr);
+    gap: 10px;
+    align-items: center;
+    padding: 8px 10px;
+    border: 1px solid var(--color-gray-200);
+    border-radius: var(--radius-md);
+    background: var(--color-white);
+}
+.md-row.is-on { border-color: var(--color-primary); background: var(--color-primary-light, #eaf4fc); }
+.md-toggle { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; cursor: pointer; min-width: 0; }
+.md-toggle span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.md-toggle .si { color: var(--color-gray-600); flex: none; }
+.md-input[disabled] { opacity: .5; }
+body.dark-theme .md-row { background: #222a33; border-color: #3a4655; }
+body.dark-theme .md-row.is-on { background: #2a333e; }
+@media (max-width: 640px) { .md-row { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- Menu: linha divisória com o nome da categoria ---------- */
+.top-menu-nav li.menu-divider { list-style: none; pointer-events: none; }
+/* menu horizontal (topo): traço vertical + nome pequeno */
+body:not(.menu-vertical) .top-menu-nav li.menu-divider {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    align-self: stretch;
+    margin: 6px 6px;
+    padding-left: 10px;
+    border-left: 1px solid rgba(255, 255, 255, 0.28);
+}
+.menu-divider-label {
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.55);
+    white-space: nowrap;
+}
+/* menu lateral e gaveta do celular: linha horizontal com o nome por cima */
+body.menu-vertical .top-menu-nav li.menu-divider {
+    display: block;
+    margin: 10px 14px 4px;
+    padding: 8px 0 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.22);
+    border-left: 0;
+}
+body.menu-vertical.menu-collapsed .menu-divider-label { display: none; }
+@media (max-width: 900px) {
+    body .top-menu-nav li.menu-divider {
+        display: block;
+        margin: 10px 14px 4px;
+        padding: 8px 0 0;
+        border-top: 1px solid rgba(255, 255, 255, 0.22);
+        border-left: 0;
+        align-self: auto;
+    }
+}
+
+/* ---------- Estrada à esquerda dos registros (Histórico e Percursos) ---------- */
+.wl-list.fleet-road {
+    position: relative;
+    padding-left: 62px;
+}
+.wl-list.fleet-road::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 50px;
+    background-image: url('../img/estrada1.png');
+    background-repeat: repeat-y;
+    background-position: center top;
+    background-size: 100% auto;
+    pointer-events: none;
+}
+/* cada registro ganha um marcador sobre a estrada */
+.wl-list.fleet-road .wl-item { position: relative; }
+.wl-list.fleet-road .wl-item::before {
+    content: '';
+    position: absolute;
+    left: -44px;
+    top: 50%;
+    width: 16px;
+    height: 16px;
+    margin-top: -8px;
+    border-radius: 50%;
+    background: var(--color-primary);
+    border: 3px solid #fff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    z-index: 1;
+}
+.wl-list.fleet-road .wl-month { position: relative; }
+@media (max-width: 640px) {
+    .wl-list.fleet-road { padding-left: 46px; }
+    .wl-list.fleet-road::before { width: 38px; }
+    .wl-list.fleet-road .wl-item::before { left: -34px; width: 14px; height: 14px; margin-top: -7px; }
+}

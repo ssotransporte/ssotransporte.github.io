@@ -5,6 +5,8 @@
 // Onde fica salvo:
 //   users/{uid}/settings/theme            → escolha PESSOAL (só desta conta)
 //   users/{uid}/settings/sidebarCollapsed → barra lateral recolhida (pessoal)
+//   users/{uid}/settings/menuDividers     → divisórias do menu (linha + nome da categoria, pessoal)
+//   users/{uid}/settings/defaultVehicle   → veículo que já vem escolhido na área Operações (pessoal)
 //   siteSettings/theme                    → escolha para TODOS (só administrador)
 //   siteSettings/tabAccess/{setor|mobile} → guias ocultas para o perfil Setor e para o
 //                                           app Mobile (só administrador altera)
@@ -52,6 +54,8 @@ let _isAdmin = false;
 let _personal = null;          // { palette, animations, setAt }
 let _global = null;            // { palette, animations, updatedAt, updatedBy }
 let _sidebarCollapsed = false;
+let _dividers = {};             // { tabId: 'Nome da categoria' }
+let _defaultVehicle = '';       // id do veículo padrão (área Operações)
 let _tabAccess = {};            // { setor: { hidden: [...] }, mobile: { hidden: [...] } }
 let _unsubs = [];
 let _draft = null;             // { palette, animations } enquanto a pessoa escolhe
@@ -115,9 +119,20 @@ export function subscribeSitePrefs() {
             const s = snap.val() || {};
             _personal = (s.theme && typeof s.theme === 'object') ? s.theme : null;
             _sidebarCollapsed = s.sidebarCollapsed === true;
+
+            const nextDividers = (s.menuDividers && typeof s.menuDividers === 'object') ? s.menuDividers : {};
+            const dividersChanged = JSON.stringify(nextDividers) !== JSON.stringify(_dividers);
+            _dividers = nextDividers;
+            const nextVehicle = typeof s.defaultVehicle === 'string' ? s.defaultVehicle : '';
+            const vehicleChanged = nextVehicle !== _defaultVehicle;
+            _defaultVehicle = nextVehicle;
+
             applyEffective();
             applySidebarState();
             mark('p');
+
+            if (dividersChanged && typeof window.__onMenuDividersChanged === 'function') window.__onMenuDividersChanged();
+            if (vehicleChanged && typeof window.__onDefaultVehicleChanged === 'function') window.__onDefaultVehicleChanged();
         }, (err) => {
             console.warn('[SitePrefs] pessoal:', err?.code || err?.message);
             mark('p');
@@ -153,7 +168,47 @@ export function unsubscribeSitePrefs() {
     _global = null;
     _tabAccess = {};
     _draft = null;
+    _dividers = {};
+    _defaultVehicle = '';
 }
+
+// ============================================================
+// DIVISÓRIAS DO MENU E VEÍCULO PADRÃO (preferências pessoais, salvas na conta)
+// ============================================================
+export function getMenuDividers() { return { ..._dividers }; }
+
+export async function saveMenuDividers(map) {
+    if (!_db || !_user) return false;
+    const clean = {};
+    Object.entries(map || {}).forEach(([tabId, name]) => {
+        if (/^[A-Za-z0-9_-]+$/.test(tabId)) clean[tabId] = String(name == null ? '' : name).trim().slice(0, 30);
+    });
+    try {
+        await set(ref(_db, `users/${_user.uid}/settings/menuDividers`), Object.keys(clean).length ? clean : null);
+        return true;
+    } catch (err) {
+        console.warn('[SitePrefs] divisórias:', err?.code || err?.message);
+        showNotification('Erro', 'Não foi possível salvar as divisórias.', 'danger');
+        return false;
+    }
+}
+
+export function getDefaultVehicle() { return _defaultVehicle; }
+
+export async function saveDefaultVehicle(id) {
+    if (!_db || !_user) return false;
+    try {
+        await update(ref(_db, `users/${_user.uid}/settings`), { defaultVehicle: id || null });
+        return true;
+    } catch (err) {
+        console.warn('[SitePrefs] veículo padrão:', err?.code || err?.message);
+        showNotification('Erro', 'Não foi possível salvar o veículo padrão.', 'danger');
+        return false;
+    }
+}
+
+// a Frota (fleet-excel.js) lê o veículo padrão por aqui
+window.getDefaultFleetVehicle = () => _defaultVehicle;
 
 // ============================================================
 // BARRA LATERAL — recolher / expandir

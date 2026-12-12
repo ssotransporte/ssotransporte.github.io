@@ -1334,44 +1334,73 @@
                 <div class="card card-elevated">
                     <div class="card-header"><div class="card-header-title"><svg class="si si-fw"><use href="#i-cog"/></svg><h2>Configurações</h2></div></div>
                     <div class="card-body">
-                        <div class="section-title"><svg class="si si-fw"><use href="#i-chart-bar"/></svg> Dashboard Personalizado</div>
-                        <div id="dashboard-settings-container"><p class="notes-empty">Carregando configurações...</p></div>
-
-                        <div class="section-title" style="margin-top:24px;"><svg class="si si-fw"><use href="#i-palette"/></svg> Aparência</div>
-                        <div class="form-group">
-                            <label for="theme-selector">Tema</label>
-                            <select id="theme-selector" class="form-control"><option value="light">Claro</option><option value="dark">Escuro</option></select>
+                        <div class="tabs-inner settings-tabs" id="settings-tabs" role="tablist">
+                            <button type="button" class="tab-inner active" data-settings-pane="aparencia"><svg class="si"><use href="#i-palette"/></svg> Aparência</button>
+                            <button type="button" class="tab-inner" data-settings-pane="menu"><svg class="si"><use href="#i-menu"/></svg> Menu e guias</button>
+                            <button type="button" class="tab-inner" data-settings-pane="dashboard"><svg class="si"><use href="#i-chart-bar"/></svg> Dashboard</button>
+                            <button type="button" class="tab-inner hidden" data-settings-pane="frota"><svg class="si"><use href="#i-car"/></svg> Frota</button>
+                            <button type="button" class="tab-inner" data-settings-pane="sistema"><svg class="si"><use href="#i-database"/></svg> Dados e sistema</button>
                         </div>
 
-                        <div class="section-title" style="margin-top:24px;"><svg class="si si-fw"><use href="#i-palette"/></svg> Cores do Site</div>
-                        <div id="theme-settings-container" class="theme-settings"><p class="notes-empty">Carregando...</p></div>
-
-                        <div class="section-title" style="margin-top:24px;"><svg class="si si-fw"><use href="#i-menu"/></svg> Menu e Navegação</div>
-                        <div class="form-group">
-                            <label for="menu-layout-selector">Posição da Barra de Guias</label>
-                            <select id="menu-layout-selector" class="form-control">
-                                <option value="horizontal">Horizontal (topo)</option>
-                                <option value="vertical">Lateral (esquerda)</option>
-                            </select>
-                            <small class="form-hint">A alteração é aplicada imediatamente.</small>
-                        </div>
-                        <div class="form-group">
-                            <label>Guias Visíveis</label>
-                            <div id="tabs-visibility-container" class="tabs-visibility-container">
-                                <p class="notes-empty">Carregando...</p>
+                        <!-- Divisão: Aparência -->
+                        <div class="settings-pane active" data-settings-pane-content="aparencia">
+                            <div class="section-title"><svg class="si si-fw"><use href="#i-palette"/></svg> Tema</div>
+                            <div class="form-group">
+                                <label for="theme-selector">Tema</label>
+                                <select id="theme-selector" class="form-control"><option value="light">Claro</option><option value="dark">Escuro</option></select>
                             </div>
+
+                            <div class="section-title" style="margin-top:24px;"><svg class="si si-fw"><use href="#i-palette"/></svg> Cores do Site</div>
+                            <div id="theme-settings-container" class="theme-settings"><p class="notes-empty">Carregando...</p></div>
                         </div>
 
-                        <div class="section-title" style="margin-top:24px;"><svg class="si si-fw"><use href="#i-database"/></svg> Backup</div>
-                        <div class="action-buttons">
-                            <button id="run-backup" class="btn btn-success">Baixar Backup</button>
-                            <button id="import-backup" class="btn btn-secondary">Importar</button>
-                            <input type="file" id="backup-input" style="display: none;" accept=".json">
+                        <!-- Divisão: Menu e guias -->
+                        <div class="settings-pane" data-settings-pane-content="menu">
+                            <div class="section-title"><svg class="si si-fw"><use href="#i-menu"/></svg> Menu e Navegação</div>
+                            <div class="form-group">
+                                <label for="menu-layout-selector">Posição da Barra de Guias</label>
+                                <select id="menu-layout-selector" class="form-control">
+                                    <option value="horizontal">Horizontal (topo)</option>
+                                    <option value="vertical">Lateral (esquerda)</option>
+                                </select>
+                                <small class="form-hint">A alteração é aplicada imediatamente.</small>
+                            </div>
+                            <div class="form-group">
+                                <label>Guias Visíveis</label>
+                                <div id="tabs-visibility-container" class="tabs-visibility-container">
+                                    <p class="notes-empty">Carregando...</p>
+                                </div>
+                            </div>
+
+                            <div class="section-title" style="margin-top:24px;"><svg class="si si-fw"><use href="#i-menu"/></svg> Divisórias do Menu</div>
+                            <div id="menu-dividers-container"><p class="notes-empty">Carregando...</p></div>
                         </div>
 
-                        <div class="section-title" style="margin-top:24px;"><svg class="si si-fw"><use href="#i-info"/></svg> Status do Sistema</div>
-                        <div class="info-grid">
-                            <div class="info-item"><div class="info-label">Conexão</div><div class="info-value" id="servicos-network-status">Online</div></div>
+                        <!-- Divisão: Dashboard -->
+                        <div class="settings-pane" data-settings-pane-content="dashboard">
+                            <div class="section-title"><svg class="si si-fw"><use href="#i-chart-bar"/></svg> Dashboard Personalizado</div>
+                            <div id="dashboard-settings-container"><p class="notes-empty">Carregando configurações...</p></div>
+                        </div>
+
+                        <!-- Divisão: Frota (só na área Operações) -->
+                        <div class="settings-pane" data-settings-pane-content="frota">
+                            <div class="section-title"><svg class="si si-fw"><use href="#i-car"/></svg> Veículo Padrão</div>
+                            <div id="default-vehicle-container"><p class="notes-empty">Carregando...</p></div>
+                        </div>
+
+                        <!-- Divisão: Dados e sistema -->
+                        <div class="settings-pane" data-settings-pane-content="sistema">
+                            <div class="section-title"><svg class="si si-fw"><use href="#i-database"/></svg> Backup</div>
+                            <div class="action-buttons">
+                                <button id="run-backup" class="btn btn-success">Baixar Backup</button>
+                                <button id="import-backup" class="btn btn-secondary">Importar</button>
+                                <input type="file" id="backup-input" style="display: none;" accept=".json">
+                            </div>
+
+                            <div class="section-title" style="margin-top:24px;"><svg class="si si-fw"><use href="#i-info"/></svg> Status do Sistema</div>
+                            <div class="info-grid">
+                                <div class="info-item"><div class="info-label">Conexão</div><div class="info-value" id="servicos-network-status">Online</div></div>
+                            </div>
                         </div>
                     </div>
                 </div>
