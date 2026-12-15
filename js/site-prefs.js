@@ -54,7 +54,9 @@ let _isAdmin = false;
 let _personal = null;          // { palette, animations, setAt }
 let _global = null;            // { palette, animations, updatedAt, updatedBy }
 let _sidebarCollapsed = false;
-let _dividers = {};             // { tabId: 'Nome da categoria' }
+let _dividers = {};             // { tabId: 'Nome da categoria' }  (pessoais)
+let _hasPersonalDividers = false;
+let _globalDividers = {};       // as que o administrador aplicou para TODAS as contas
 let _defaultVehicle = '';       // id do veículo padrão (área Operações)
 let _tabAccess = {};            // { setor: { hidden: [...] }, mobile: { hidden: [...] } }
 let _unsubs = [];
@@ -120,8 +122,10 @@ export function subscribeSitePrefs() {
             _personal = (s.theme && typeof s.theme === 'object') ? s.theme : null;
             _sidebarCollapsed = s.sidebarCollapsed === true;
 
-            const nextDividers = (s.menuDividers && typeof s.menuDividers === 'object') ? s.menuDividers : {};
-            const dividersChanged = JSON.stringify(nextDividers) !== JSON.stringify(_dividers);
+            const hadPersonal = _hasPersonalDividers;
+            _hasPersonalDividers = !!(s.menuDividers && typeof s.menuDividers === 'object');
+            const nextDividers = _hasPersonalDividers ? s.menuDividers : {};
+            const dividersChanged = JSON.stringify(nextDividers) !== JSON.stringify(_dividers) || hadPersonal !== _hasPersonalDividers;
             _dividers = nextDividers;
             const nextVehicle = typeof s.defaultVehicle === 'string' ? s.defaultVehicle : '';
             const vehicleChanged = nextVehicle !== _defaultVehicle;
@@ -150,6 +154,13 @@ export function subscribeSitePrefs() {
             if (typeof window.__onTabAccessChanged === 'function') window.__onTabAccessChanged();
         }, (err) => console.warn('[SitePrefs] guias:', err?.code || err?.message)));
 
+        // divisórias aplicadas pelo administrador para todas as contas
+        _unsubs.push(onValue(ref(_db, 'siteSettings/menuDividers'), (snap) => {
+            const v = snap.val();
+            _globalDividers = (v && typeof v === 'object') ? v : {};
+            if (typeof window.__onMenuDividersChanged === 'function') window.__onMenuDividersChanged();
+        }, (err) => console.warn('[SitePrefs] divisórias gerais:', err?.code || err?.message)));
+
         _unsubs.push(onValue(ref(_db, 'siteSettings/theme'), (snap) => {
             _global = snap.val() || null;
             applyEffective();
@@ -169,13 +180,43 @@ export function unsubscribeSitePrefs() {
     _tabAccess = {};
     _draft = null;
     _dividers = {};
+    _hasPersonalDividers = false;
+    _globalDividers = {};
     _defaultVehicle = '';
 }
 
 // ============================================================
 // DIVISÓRIAS DO MENU E VEÍCULO PADRÃO (preferências pessoais, salvas na conta)
 // ============================================================
-export function getMenuDividers() { return { ..._dividers }; }
+// As da própria conta valem primeiro; se a conta não tiver as suas, vale a do administrador
+export function getMenuDividers() { return { ...(_hasPersonalDividers ? _dividers : _globalDividers) }; }
+export function hasPersonalMenuDividers() { return _hasPersonalDividers; }
+export function getGlobalMenuDividers() { return { ..._globalDividers }; }
+
+function cleanDividers(map) {
+    const clean = {};
+    Object.entries(map || {}).forEach(([tabId, name]) => {
+        if (/^[A-Za-z0-9_-]+$/.test(tabId)) clean[tabId] = String(name == null ? '' : name).trim().slice(0, 30);
+    });
+    return clean;
+}
+
+// Administrador: aplica estas divisórias para TODAS as contas (ou remove, se vazio)
+export async function saveGlobalMenuDividers(map) {
+    if (!_db || !_user) return false;
+    const clean = cleanDividers(map);
+    try {
+        await set(ref(_db, 'siteSettings/menuDividers'), Object.keys(clean).length ? clean : null);
+        return true;
+    } catch (err) {
+        console.warn('[SitePrefs] divisórias gerais:', err?.code || err?.message);
+        const denied = err && (err.code === 'PERMISSION_DENIED' || /permission/i.test(err.message || ''));
+        showNotification('Erro', denied
+            ? 'O banco não permitiu salvar para todos. Libere a escrita de "siteSettings" para administradores nas regras.'
+            : 'Não foi possível aplicar para todas as contas.', 'danger');
+        return false;
+    }
+}
 
 export async function saveMenuDividers(map) {
     if (!_db || !_user) return false;
