@@ -826,6 +826,26 @@
             </div>
 
             <!-- PERFIL DO USUÁRIO -->
+            <div class="tab-content" id="user-portal-tab">
+                <div class="card card-elevated">
+                    <div class="card-header">
+                        <div class="card-header-title">
+                            <svg class="si si-fw"><use href="#i-route"/></svg>
+                            <h2>Portal</h2>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div id="portal-content" class="portal-content">
+                            <div class="portal-empty">
+                                <svg class="si"><use href="#i-info"/></svg>
+                                <b>Ainda não há nada aqui</b>
+                                <p>Quando houver avisos ou links para você, eles vão aparecer neste espaço.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <div class="tab-content" id="user-perfil-tab">
                 <div class="card card-elevated">
                     <div class="card-header">
@@ -993,6 +1013,8 @@
                         </div>
                         <div class="action-buttons">
                             <button id="new-user-btn" class="btn btn-success btn-sm" type="button">Novo Usuário</button>
+                            <button id="group-accounts-btn" class="btn btn-primary btn-sm" type="button" title="Ligar duas contas da mesma pessoa"><svg class="si"><use href="#i-repeat"/></svg> Agrupar contas</button>
+                            <button id="transfer-data-btn" class="btn btn-warning btn-sm" type="button" title="Passar os dados de uma conta para outra"><svg class="si"><use href="#i-send"/></svg> Transferir dados</button>
                             <button id="refresh-users" class="btn btn-secondary btn-sm"><svg class="si"><use href="#i-refresh"/></svg> Atualizar</button>
                         </div>
                     </div>
@@ -1339,6 +1361,7 @@
                             <button type="button" class="tab-inner" data-settings-pane="menu"><svg class="si"><use href="#i-menu"/></svg> Menu e guias</button>
                             <button type="button" class="tab-inner" data-settings-pane="dashboard"><svg class="si"><use href="#i-chart-bar"/></svg> Dashboard</button>
                             <button type="button" class="tab-inner hidden" data-settings-pane="frota"><svg class="si"><use href="#i-car"/></svg> Frota</button>
+                            <button type="button" class="tab-inner hidden" data-settings-pane="portal"><svg class="si"><use href="#i-route"/></svg> Portal</button>
                             <button type="button" class="tab-inner" data-settings-pane="sistema"><svg class="si"><use href="#i-database"/></svg> Dados e sistema</button>
                         </div>
 
@@ -1386,6 +1409,12 @@
                         <div class="settings-pane" data-settings-pane-content="frota">
                             <div class="section-title"><svg class="si si-fw"><use href="#i-car"/></svg> Veículo Padrão</div>
                             <div id="default-vehicle-container"><p class="notes-empty">Carregando...</p></div>
+                        </div>
+
+                        <!-- Divisão: Portal (só administrador) -->
+                        <div class="settings-pane" data-settings-pane-content="portal">
+                            <div class="section-title"><svg class="si si-fw"><use href="#i-route"/></svg> Portal dos Usuários</div>
+                            <div id="portal-admin-container"><p class="notes-empty">Carregando...</p></div>
                         </div>
 
                         <!-- Divisão: Dados e sistema -->
