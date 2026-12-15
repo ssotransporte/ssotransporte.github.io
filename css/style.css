@@ -292,7 +292,8 @@ textarea.form-control { resize: vertical; min-height: 70px; line-height: 1.5; }
     position: relative;
     gap: 10px;
 }
-.custom-checkbox input { position: absolute; opacity: 0; height: 0; width: 0; }
+/* o campo cobre a caixinha e o texto: clicar em qualquer ponto marca/desmarca */
+.custom-checkbox input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
 .checkmark {
     height: 20px;
     width: 20px;
@@ -5454,7 +5455,7 @@ body.menu-vertical.menu-collapsed .menu-divider-label { display: none; }
     top: 0;
     bottom: 0;
     width: 50px;
-    background-image: url('../img/estrada1.png');
+    background-image: url('../img/estrada.png');
     background-repeat: repeat-y;
     background-position: center top;
     background-size: 100% auto;
@@ -5482,3 +5483,67 @@ body.menu-vertical.menu-collapsed .menu-divider-label { display: none; }
     .wl-list.fleet-road::before { width: 38px; }
     .wl-list.fleet-road .wl-item::before { left: -34px; width: 14px; height: 14px; margin-top: -7px; }
 }
+
+
+/* ============================================================
+   v20.9 — PORTAL / CONTAS / MAPA SÓ PARA EQUIPE
+   ============================================================ */
+/* ---------- Portal (usuário comum) ---------- */
+.portal-content { display: flex; flex-direction: column; gap: 12px; }
+.portal-card {
+    display: flex; gap: 14px; align-items: flex-start;
+    padding: 14px 16px;
+    border: 1px solid var(--color-gray-200);
+    border-left: 4px solid var(--color-primary);
+    border-radius: var(--radius-lg);
+    background: var(--color-white);
+    box-shadow: var(--shadow-sm);
+    text-decoration: none; color: inherit;
+}
+.portal-card h4 { margin: 0 0 4px; font-size: 1rem; color: var(--color-secondary); }
+.portal-card p { margin: 0; color: var(--color-gray-700); line-height: 1.55; font-size: 0.93rem; word-break: break-word; }
+.portal-card small { display: block; color: var(--color-gray-600); font-size: 0.78rem; margin-top: 3px; word-break: break-all; }
+.portal-card .portal-ico { width: 38px; height: 38px; border-radius: 10px; flex: none; display: flex; align-items: center; justify-content: center; background: var(--color-primary-light, #eaf4fc); color: var(--color-primary); }
+.portal-card.portal-link { border-left-color: var(--color-success); transition: transform .12s ease, box-shadow .12s ease; }
+.portal-card.portal-link .portal-ico { background: #e6f6ec; color: var(--color-success); }
+.portal-card.portal-link:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+.portal-card .portal-go { margin-left: auto; align-self: center; color: var(--color-gray-500); font-size: 1.1rem; }
+.portal-empty { text-align: center; padding: 38px 16px; color: var(--color-gray-600); }
+.portal-empty .si { width: 40px; height: 40px; opacity: .35; margin-bottom: 10px; }
+.portal-empty b { display: block; font-size: 1.05rem; color: var(--color-gray-700); margin-bottom: 4px; }
+body.dark-theme .portal-card { background: #222a33; border-color: #313b47; }
+body.dark-theme .portal-card h4 { color: #f1f5f9; }
+body.dark-theme .portal-card p { color: #cbd5e1; }
+
+/* ---------- Portal (editor do administrador) ---------- */
+.pa-form { border: 1px solid var(--color-gray-200); border-radius: var(--radius-lg); padding: 14px; background: var(--color-gray-50); margin-bottom: 14px; }
+.pa-form .pa-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pa-form .form-group { margin-bottom: 10px; }
+.pa-kind { display: flex; gap: 6px; margin-bottom: 12px; }
+.pa-kind button { flex: 1; }
+.pa-list { display: flex; flex-direction: column; gap: 8px; }
+.pa-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--color-gray-200); border-radius: var(--radius-md); background: var(--color-white); }
+.pa-item .pa-main { flex: 1; min-width: 0; }
+.pa-item .pa-main b { display: block; font-size: 0.92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pa-item .pa-main small { display: block; color: var(--color-gray-600); font-size: 0.78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pa-item .pa-actions { display: flex; gap: 4px; flex: none; }
+.pa-preview-title { margin: 18px 0 8px; font-size: 0.78rem; text-transform: uppercase; letter-spacing: .5px; color: var(--color-gray-600); font-weight: 700; }
+body.dark-theme .pa-form { background: #2a333e; border-color: #3a4655; }
+body.dark-theme .pa-item { background: #222a33; border-color: #313b47; }
+@media (max-width: 640px) { .pa-form .pa-row { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- Usuários: agrupar / transferir contas ---------- */
+.acc-modal .acc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.acc-modal .acc-box { border: 1px solid var(--color-gray-200); border-radius: var(--radius-lg); padding: 12px; background: var(--color-gray-50); }
+.acc-modal .acc-box h4 { margin: 0 0 8px; font-size: 0.78rem; text-transform: uppercase; letter-spacing: .5px; color: var(--color-gray-600); }
+.acc-modal .acc-stat { font-size: 0.85rem; color: var(--color-gray-700); margin-top: 8px; line-height: 1.5; }
+.acc-modal .acc-stat b { color: var(--color-secondary); }
+.acc-modal .acc-note { font-size: 0.85rem; color: var(--color-gray-700); line-height: 1.55; margin: 0 0 12px; }
+.acc-modal .acc-warn { margin-top: 12px; padding: 10px 12px; border-radius: var(--radius-md); background: #fff8e8; border: 1px solid #e6d8c3; font-size: 0.84rem; color: #6b5a4e; line-height: 1.5; }
+.acc-groups { margin-top: 16px; }
+.acc-groups h4 { margin: 0 0 8px; font-size: 0.78rem; text-transform: uppercase; letter-spacing: .5px; color: var(--color-gray-600); }
+.acc-group-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--color-gray-200); border-radius: var(--radius-md); margin-bottom: 6px; font-size: 0.88rem; }
+.acc-group-row span { flex: 1; min-width: 0; }
+body.dark-theme .acc-modal .acc-box { background: #2a333e; border-color: #3a4655; }
+body.dark-theme .acc-modal .acc-warn { background: #3a3224; border-color: #5b4d30; color: #e8d9b8; }
+@media (max-width: 640px) { .acc-modal .acc-grid { grid-template-columns: minmax(0, 1fr); } }
