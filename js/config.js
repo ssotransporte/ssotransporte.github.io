@@ -76,6 +76,7 @@ export const TAB_TITLES = {
     'admin-perfil': 'Meu Perfil',
     'admin-servicos': 'Configurações',
     'user-solicitacoes': 'Solicitar Transporte',
+    'user-portal': 'Portal',
     'user-perfil': 'Meu Perfil'
 };
 
@@ -91,6 +92,7 @@ export const TAB_SUBTITLES = {
     'admin-lixeira': 'Solicitações excluídas',
     'admin-perfil': 'Suas informações pessoais',
     'admin-servicos': 'Configurações e backup',
+    'user-portal': 'Avisos e links do seu setor',
     'user-perfil': 'Suas informações pessoais'
 };
 
@@ -104,6 +106,7 @@ export const ROUTES = {
     'auth/selecao':            { type: 'screen', screen: 'select' },
 
     'user/solicitar':          { type: 'tab', area: 'user', tab: 'user-solicitacoes' },
+    'user/portal':             { type: 'tab', area: 'user', tab: 'user-portal' },
     'user/perfil':             { type: 'tab', area: 'user', tab: 'user-perfil' },
 
     'solicitacoes/dashboard':               { type: 'tab', area: 'solicitacoes', tab: 'admin-dashboard' },
@@ -142,6 +145,7 @@ export const TAB_TO_ROUTE = {
     'admin-perfil':       'solicitacoes/perfil',
     'admin-servicos':     'solicitacoes/configuracoes',
     'user-solicitacoes':  'user/solicitar',
+    'user-portal':        'user/portal',
     'user-perfil':        'user/perfil'
 };
 
