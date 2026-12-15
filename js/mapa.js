@@ -302,6 +302,8 @@ function onClick(e) {
 // Abrir / fechar
 // ------------------------------------------------------------
 export async function openMapa() {
+    // o Mapa é só para Setor e Administrador
+    if (window.__ssotCanUseMap === false) return;
     buildUI();
     const ov = document.getElementById('mapa-overlay');
     ov.classList.add('active');
