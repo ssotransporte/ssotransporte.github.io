@@ -56,6 +56,12 @@ export function subscribeUsers(callback) {
             if (me) {
                 _currentUser.photo = me.photo || null;
                 _currentUser.name = me.name || _currentUser.name;
+                // contas agrupadas (feito pelo administrador): a lista "minhas solicitações" acompanha
+                const linkedNow = (me.linkedAccounts && typeof me.linkedAccounts === 'object') ? me.linkedAccounts : {};
+                if (JSON.stringify(linkedNow) !== JSON.stringify(_currentUser.linkedAccounts || {})) {
+                    _currentUser.linkedAccounts = linkedNow;
+                    if (typeof window.__refreshUserRequests === 'function') window.__refreshUserRequests();
+                }
                 _currentUser.phone = me.phone || '';
                 _currentUser.ramal = me.ramal || '';
                 _currentUser.setor = me.setor || '';
