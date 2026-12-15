@@ -61,7 +61,8 @@ let SitePrefs = {
     applyTheme() {}, setupSidebarToggle() {}, renderThemeSettings() {},
     getRoleHiddenTabs() { return []; }, getRoleTabsMeta() { return {}; }, async saveRoleHiddenTabs() { return false; },
     getMenuDividers() { return {}; }, async saveMenuDividers() { return false; },
-    getDefaultVehicle() { return ''; }, async saveDefaultVehicle() { return false; }
+    getDefaultVehicle() { return ''; }, async saveDefaultVehicle() { return false; },
+    hasPersonalMenuDividers() { return false; }, getGlobalMenuDividers() { return {}; }, async saveGlobalMenuDividers() { return false; }
 };
 const _sitePrefsReady = import('./site-prefs.js')
     .then((m) => { SitePrefs = m; })
@@ -395,6 +396,8 @@ function renderMenuDividersUI() {
 
     const dividers = SitePrefs.getMenuDividers ? SitePrefs.getMenuDividers() : {};
     const tabs = currentAreaTabs();
+    const isOwnerAdmin = !!(currentUser && currentUser.role === 'admin');
+    const hasGlobal = !!(SitePrefs.getGlobalMenuDividers && Object.keys(SitePrefs.getGlobalMenuDividers()).length);
 
     box.innerHTML = `
         <p class="tv-note">Coloque uma linha com o nome de uma categoria em cima de qualquer guia do menu.
@@ -416,9 +419,15 @@ function renderMenuDividersUI() {
             }).join('')}
         </div>
         <div class="theme-actions">
-            <button type="button" class="btn btn-primary btn-sm" id="md-save"><svg class="si"><use href="#i-save"/></svg> Salvar divisórias</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="md-clear">Remover todas</button>
-        </div>`;
+            <button type="button" class="btn btn-primary btn-sm" id="md-save"><svg class="si"><use href="#i-save"/></svg> Salvar para mim</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="md-clear">Remover as minhas</button>
+        </div>
+        ${isOwnerAdmin ? `
+        <div class="theme-actions" style="margin-top:8px;">
+            <button type="button" class="btn btn-success btn-sm" id="md-apply-all"><svg class="si"><use href="#i-users-cog"/></svg> Aplicar para todas as contas</button>
+            <button type="button" class="btn btn-danger btn-sm" id="md-clear-all">Remover de todas as contas</button>
+        </div>
+        <small class="form-hint">${hasGlobal ? 'Há divisórias aplicadas para todas as contas. ' : ''}Contas que salvaram as suas próprias divisórias continuam com as delas.</small>` : ''}`;
 
     box.querySelectorAll('[data-md-toggle]').forEach(cb => {
         cb.addEventListener('change', () => {
@@ -445,6 +454,21 @@ function renderMenuDividersUI() {
     document.getElementById('md-save')?.addEventListener('click', async () => {
         const ok = await SitePrefs.saveMenuDividers(collect());
         if (ok) showNotification('Salvo', 'Divisórias do menu atualizadas.', 'success', 1800);
+    });
+    // Administrador: o que está marcado na tela vira o menu de TODAS as contas
+    document.getElementById('md-apply-all')?.addEventListener('click', async () => {
+        const ok = await sstConfirm('Aplicar estas divisórias para TODAS as contas?\n\nQuem não tiver divisórias próprias passa a ver estas.', 'Aplicar para todas as contas', 'warning');
+        if (!ok) return;
+        const saved = await SitePrefs.saveGlobalMenuDividers(collect());
+        if (!saved) return;
+        // a conta do administrador também passa a usar a geral
+        await SitePrefs.saveMenuDividers({});
+        showNotification('Salvo', 'Divisórias aplicadas para todas as contas.', 'success', 2200);
+    });
+    document.getElementById('md-clear-all')?.addEventListener('click', async () => {
+        const ok = await sstConfirm('Remover as divisórias gerais de TODAS as contas?', 'Remover de todas as contas', 'danger');
+        if (!ok) return;
+        if (await SitePrefs.saveGlobalMenuDividers({})) showNotification('Salvo', 'Divisórias gerais removidas.', 'success', 2200);
     });
     document.getElementById('md-clear')?.addEventListener('click', async () => {
         const keep = {};
@@ -511,6 +535,9 @@ function showSettingsPane(name) {
 
     if (target === 'frota') renderDefaultVehicleUI();
     if (target === 'menu') renderMenuDividersUI();
+    if (target === 'portal') {
+        import('./portal.js').then((mod) => { mod.setPortalContext(db, currentUser); mod.renderPortalAdmin(); }).catch(() => {});
+    }
 }
 
 function openSettingsPanes() {
@@ -525,6 +552,8 @@ function openSettingsPanes() {
     }
     // "Frota" só faz sentido na área Operações
     nav.querySelector('[data-settings-pane="frota"]')?.classList.toggle('hidden', _areaMode !== 'operacoes');
+    // "Portal": só o administrador edita (as regras do banco também exigem isso)
+    nav.querySelector('[data-settings-pane="portal"]')?.classList.toggle('hidden', !(currentUser && currentUser.role === 'admin'));
 
     let last = 'aparencia';
     try { last = sessionStorage.getItem('ssot_settings_pane') || last; } catch (e) {}
@@ -919,7 +948,8 @@ function buildUser(fbUser, data) {
         uid: fbUser.uid, username: fbUser.email, email: data.email || fbUser.email,
         name: data.name || fbUser.displayName || fbUser.email, role: data.role || 'user',
         setor: data.setor || '', ramal: data.ramal || '', cargo: data.cargo || '',
-        phone: data.phone || '', provider: data.provider || 'password', photo: data.photo || null, isGuest: false
+        phone: data.phone || '', provider: data.provider || 'password', photo: data.photo || null, isGuest: false,
+        linkedAccounts: (data.linkedAccounts && typeof data.linkedAccounts === 'object') ? data.linkedAccounts : {}
     };
 }
 
@@ -930,6 +960,9 @@ function showLoginPage() {
     document.getElementById('conn-loading')?.classList.add('hidden');
     document.getElementById('import-icon-btn')?.classList.add('hidden');
     document.getElementById('users-icon-btn')?.classList.add('hidden');
+    document.getElementById('map-icon-btn')?.classList.add('hidden');
+    window.__ssotCanUseMap = false;
+    try { if (window.__portalStop) window.__portalStop(); } catch (e) {}
 
     const route = parseHashRoute();
     if (route && route.type === 'screen') {
@@ -1015,6 +1048,11 @@ async function enterSystem() {
     Profile.setProfileContext(db, currentUser, isAdmin);
     Apresentacao.setApresentacaoContext(db, currentUser);
 
+    // Mapa: só Setor e Administrador (usuário comum não vê o botão)
+    window.__ssotCanUseMap = !!isAdmin;
+    window.getSsotUser = () => currentUser;
+    document.getElementById('map-icon-btn')?.classList.toggle('hidden', !isAdmin);
+
     if (isAdmin) {
         document.getElementById('user-area').classList.add('hidden');
         document.getElementById('admin-area').classList.remove('hidden');
@@ -1026,6 +1064,11 @@ async function enterSystem() {
         document.getElementById('users-icon-btn')?.classList.add('hidden');
         document.getElementById('import-icon-btn')?.classList.add('hidden');
     }
+
+    // Portal (todos leem; o administrador edita em Configurações > Portal)
+    import('./portal.js')
+        .then((mod) => { mod.setPortalContext(db, currentUser); mod.subscribePortal(); })
+        .catch((err) => console.warn('[SSOT] portal.js indisponível:', err));
 
     activateSubscribers();
     Session.startSessionWatch((reason) => doLogout(reason));
@@ -1095,8 +1138,9 @@ function deactivateSubscribers() {
 function renderUserMenu() {
     const menu = document.getElementById('top-menu-list');
     menu.innerHTML = `
-        <li><a href="#" class="active" data-tab="user-solicitacoes"><svg class="si si-fw"><use href="#i-car"/></svg> Solicitar Transporte</a></li>
-        <li><a href="#" data-tab="user-perfil"><svg class="si si-fw"><use href="#i-user"/></svg> Meu Perfil</a></li>
+        <li><a href="#" class="active" data-tab="user-solicitacoes"><svg class="si si-fw"><use href="#i-car"/></svg><span class="menu-label">Solicitar</span></a></li>
+        <li><a href="#" data-tab="user-portal"><svg class="si si-fw"><use href="#i-route"/></svg><span class="menu-label">Portal</span></a></li>
+        <li><a href="#" data-tab="user-perfil"><svg class="si si-fw"><use href="#i-user"/></svg><span class="menu-label">Perfil</span></a></li>
     `;
     menu.querySelectorAll('a').forEach(a => {
         a.addEventListener('click', e => {
@@ -1688,6 +1732,11 @@ function setupEventListeners() {
     import('./mapa.js')
         .then((mod) => mod.initMapa())
         .catch((err) => console.warn('[SSOT] mapa.js indisponível:', err));
+
+    // Agrupar contas e transferir dados (Usuários e Cadastros)
+    import('./account-tools.js')
+        .then((mod) => mod.initAccountTools())
+        .catch((err) => console.warn('[SSOT] account-tools.js indisponível:', err));
 
     // Tabelas em cartões no celular (mobile.js)
     import('./mobile.js')
