@@ -639,9 +639,15 @@ export function updateUserTable() {
 
     const search = (document.getElementById('user-search')?.value || '').toLowerCase();
 
+    // as minhas + as das contas agrupadas com a minha (feito pelo administrador)
+    const linked = _currentUser.linkedAccounts || {};
+    const myUids = new Set([_currentUser.uid, ...Object.keys(linked)]);
+    const myEmails = new Set([_currentUser.email, ...Object.values(linked).map(l => l && l.email)]
+        .filter(Boolean).map(e => String(e).toLowerCase()));
+
     let mine = _requests.filter(r =>
-        r.solicitanteUid === _currentUser.uid ||
-        r.solicitanteEmail === _currentUser.email
+        myUids.has(r.solicitanteUid) ||
+        (r.solicitanteEmail && myEmails.has(String(r.solicitanteEmail).toLowerCase()))
     );
 
     if (search) {
@@ -908,7 +914,8 @@ export function viewRequest(id, adminView) {
         item('E-mail', escapeHtml(r.email || '—')),
         item('Ramal', escapeHtml(r.ramal || '—')),
         item('Setor', escapeHtml(r.setor || '—')),
-        r.cargo ? item('Cargo', escapeHtml(r.cargo)) : ''
+        r.cargo ? item('Cargo', escapeHtml(r.cargo)) : '',
+        r.transferidaDe ? item('Transferência', escapeHtml(`Passou da conta de ${r.transferidaDe.name || r.transferidaDe.email || 'outra conta'} em ${r.transferidaDe.at ? formatDateTime(r.transferidaDe.at) : '—'}`), true) : ''
     ].join('');
 
     const obsItems = [
@@ -1169,6 +1176,7 @@ ${r.cancellationRequest?.reason ? `<div class="footer-obs"><strong>⚠️ Cancel
 // Exports globais
 // ============================================================
 window.viewRequest = viewRequest;
+window.__refreshUserRequests = () => { try { updateUserTable(); } catch (e) {} };
 window.closeViewModal = closeViewModal;
 window.downloadUserRequestPDF = downloadUserRequestPDF;
 window.openEditHoursModal = openEditHoursModal;
