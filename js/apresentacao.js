@@ -634,6 +634,33 @@ function collectFleet(range) {
         ranking: (!km.available && custoTotal <= 0) ? km.reason : 'Sem dados de veículos no período.'
     };
 
+    // ---------- Detalhe de cada veículo (slides individuais e comparativo de gasto) ----------
+    const detailMap = new Map();
+    const dget = (label) => {
+        const k = groupKey(label);
+        if (!detailMap.has(k)) detailMap.set(k, { label, km: 0, trips: 0, liters: 0, fuel: 0, serv: 0, desp: 0, abastCount: 0 });
+        return detailMap.get(k);
+    };
+    byVehKm.forEach(v => { const d = dget(v.label); d.km += v.km; d.trips += v.trips; });
+    abast.byVeh.forEach(v => { const d = dget(v.label); d.fuel += v.total; d.liters += v.liters; d.abastCount += v.count; });
+    serv.byVeh.forEach(v => { dget(v.label).serv += v.total; });
+    desp.byVeh.forEach(v => { dget(v.label).desp += v.total; });
+    const vehiclesDetail = Array.from(detailMap.values())
+        .filter(d => d.label !== 'Sem veículo')
+        .map(d => {
+            const cost = d.fuel + d.serv + d.desp;
+            return {
+                ...d,
+                km: Math.round(d.km * 10) / 10,
+                liters: Math.round(d.liters * 10) / 10,
+                cost,
+                costPerKm: d.km > 0 && cost > 0 ? cost / d.km : null,
+                kmPerLiter: d.km > 0 && d.liters > 0 ? d.km / d.liters : null
+            };
+        })
+        .filter(d => d.km > 0 || d.cost > 0 || d.trips > 0)
+        .sort((a, b) => (b.cost - a.cost) || (b.km - a.km));
+
     const any = veiculos > 0 || abast.count > 0 || serv.count > 0 || desp.count > 0 || (km.available && km.trips > 0);
 
     return {
@@ -653,6 +680,7 @@ function collectFleet(range) {
             custos: { combustivel, servicos, despesas, total: custoTotal },
             destinos,
             ranking,
+            vehiclesDetail,
             quality: {
                 semVeiculo: resolve.stats.empty,
                 naoIdentificados: Array.from(resolve.stats.unmatched.entries())
@@ -661,6 +689,28 @@ function collectFleet(range) {
             }
         }
     };
+}
+
+// Últimos 3 meses (terminando no mês final do período escolhido; sem fim, no mês atual)
+function computeMonths(range) {
+    const ref = range.end || new Date();
+    const out = [];
+    for (let i = 2; i >= 0; i--) {
+        const start = new Date(ref.getFullYear(), ref.getMonth() - i, 1, 0, 0, 0, 0);
+        const end = new Date(ref.getFullYear(), ref.getMonth() - i + 1, 0, 23, 59, 59, 999);
+        const r = { start, end, label: capitalize(start.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })), mode: 'month' };
+        const st = computeRequestStats(r);
+        const { km, fleet } = collectFleet(r);
+        const c = fleet.available && fleet.custos ? fleet.custos : { combustivel: 0, servicos: 0, despesas: 0 };
+        out.push({
+            label: capitalize(start.toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '')) + '/' + String(start.getFullYear()).slice(2),
+            long: r.label,
+            solicitacoes: st.total,
+            km: km.available ? km.totalKm : 0,
+            fuel: c.combustivel, serv: c.servicos, desp: c.despesas
+        });
+    }
+    return out;
 }
 
 // ============================================================
@@ -681,8 +731,10 @@ function buildSlides() {
     const { km, fleet } = collectFleet(range);
     const texts = readTexts();
 
+    const months = computeMonths(range);
+
     _ctx = {
-        range, stats, km, fleet, texts,
+        range, stats, km, fleet, texts, months,
         generatedAt: new Date(),
         author: _currentUser?.name || 'SSOT'
     };
@@ -706,6 +758,12 @@ function buildSlides() {
         { id: 'abastecimento', label: 'Abastecimentos', type: 'abast', empty: !fleet.available || fleet.abast.count === 0 },
         { id: 'custos', label: 'Custos da frota', type: 'custos', empty: !fleet.available || fleet.custos.total <= 0 },
         { id: 'ranking', label: 'Ranking de veículos', type: 'ranking', empty: !fleet.available || !fleet.ranking.length },
+        { id: 'comparativo', label: 'Comparativo de gasto por veículo', type: 'comparativo', empty: !fleet.available || !(fleet.vehiclesDetail || []).some(v => v.cost > 0) },
+        { id: 'meses', label: 'Últimos 3 meses (gráficos)', type: 'meses', empty: months.every(m => !m.solicitacoes && !m.km && !(m.fuel + m.serv + m.desp)) },
+        ...((fleet.vehiclesDetail || []).slice(0, 12).map(v => ({
+            id: 'veiculo-' + groupKey(v.label).replace(/[^a-z0-9]+/g, '-'),
+            label: `Veículo: ${v.label}`, type: 'veiculo', vehicle: v, empty: false
+        }))),
         { id: 'fim', label: 'Encerramento (modelo)', type: 'tpl', n: 13 }
     ];
 }
@@ -889,6 +947,66 @@ function previewSlideHtmlInner(s) {
                 <tbody>${rowsHtml}</tbody></table>${qualityNote(fleet) ? `<div class="pres-note">${escapeHtml(qualityNote(fleet))}</div>` : ''}</div>`);
         }
 
+        case 'comparativo': {
+            if (s.empty) return noData('Gasto por veículo', 'Sem custos por veículo no período.');
+            const list = fleet.vehiclesDetail.filter(v => v.cost > 0).slice(0, 8);
+            const max = Math.max(1, ...list.map(v => v.cost));
+            const seg = (val, color) => val > 0 ? `<span class="pres-seg" style="width:${(val / max) * 100}%;background:#${color}" title="${brl(val)}"></span>` : '';
+            return shell('Gasto por veículo', `<div class="pres-body"><div class="pres-bars">${list.map(v => `
+                <div class="pres-bar-row">
+                    <span class="pres-bar-label">${escapeHtml(v.label)}</span>
+                    <span class="pres-bar-track pres-stack">${seg(v.fuel, COLOR.amber)}${seg(v.serv, COLOR.blue)}${seg(v.desp, COLOR.purple)}</span>
+                    <span class="pres-bar-value">${brlCompact(v.cost)}</span>
+                </div>`).join('')}</div>
+                <div class="pres-legend-inline">
+                    <span><i style="background:#${COLOR.amber}"></i>Combustível</span>
+                    <span><i style="background:#${COLOR.blue}"></i>Serviços</span>
+                    <span><i style="background:#${COLOR.purple}"></i>Despesas</span>
+                </div></div>`);
+        }
+
+        case 'meses': {
+            if (s.empty) return noData('Últimos 3 meses', 'Sem dados nos últimos 3 meses.');
+            const ms = _ctx.months;
+            const column = (title, getVal, fmt, colors) => {
+                const max = Math.max(1, ...ms.map(m => getVal(m).reduce((a, b) => a + b, 0)));
+                return `<div class="pres-mcol"><div class="pres-mtitle">${title}</div>
+                    <div class="pres-mplot">${ms.map(m => {
+                        const vals = getVal(m);
+                        const total = vals.reduce((a, b) => a + b, 0);
+                        const segs = vals.map((v, i) => v > 0 ? `<b style="height:${(v / total) * 100}%;background:#${colors[i]}"></b>` : '').join('');
+                        return `<div class="pres-mbar"><em>${fmt(total)}</em><div class="pres-mfill" style="height:${Math.max(2, (total / max) * 78)}%">${segs}</div></div>`;
+                    }).join('')}</div>
+                    <div class="pres-mlabels">${ms.map(m => `<span>${escapeHtml(m.label)}</span>`).join('')}</div></div>`;
+            };
+            return shell('Últimos 3 meses', `<div class="pres-body"><div class="pres-months">
+                ${column('Solicitações', m => [m.solicitacoes], v => nf(v), [COLOR.red])}
+                ${column('Km rodados', m => [m.km], v => nf(v, 0), [COLOR.green])}
+                ${column('Custo da frota', m => [m.fuel, m.serv, m.desp], v => brlCompact(v), [COLOR.amber, COLOR.blue, COLOR.purple])}
+            </div>
+            <div class="pres-legend-inline">
+                <span><i style="background:#${COLOR.amber}"></i>Combustível</span>
+                <span><i style="background:#${COLOR.blue}"></i>Serviços</span>
+                <span><i style="background:#${COLOR.purple}"></i>Despesas</span>
+            </div></div>`);
+        }
+
+        case 'veiculo': {
+            const v = s.vehicle;
+            const cards = [
+                { v: v.km > 0 ? nf(v.km, 1) + ' km' : '—', l: 'Km rodados', c: COLOR.navy },
+                { v: nf(v.trips), l: 'Percursos', c: COLOR.teal },
+                { v: v.liters > 0 ? nf(v.liters, 1) + ' L' : '—', l: 'Litros', c: COLOR.amber },
+                { v: v.fuel > 0 ? brlCompact(v.fuel) : '—', l: 'Combustível', c: COLOR.amber },
+                { v: v.cost > 0 ? brlCompact(v.cost) : '—', l: 'Custo total', c: COLOR.red },
+                { v: v.costPerKm ? brl(v.costPerKm) : '—', l: 'Custo por km', c: COLOR.green }
+            ];
+            const extra = [`Serviços ${brl(v.serv)}`, `Despesas ${brl(v.desp)}`, v.kmPerLiter ? `${nf(v.kmPerLiter, 1)} km/L` : ''].filter(Boolean).join(' · ');
+            return shell(truncate(v.label, 40), `<div class="pres-body"><div class="pres-kpis pres-kpis--3">${cards.map(c =>
+                `<div class="pres-kpi"><b style="color:#${c.c}">${escapeHtml(c.v)}</b><span>${c.l}</span></div>`).join('')}</div>
+                <div class="pres-vnote">${escapeHtml(extra)}</div></div>`);
+        }
+
     }
     return '';
 }
@@ -945,7 +1063,7 @@ function rebuild() {
 // 13,33" × 7,5" e tudo (posição, tamanho, letra) é multiplicado por K.
 const K = 1.5;
 const SCALE_KEYS = ['x', 'y', 'w', 'h', 'rectRadius', 'rowH', 'paraSpaceAfter', 'paraSpaceBefore'];
-const FONT_KEYS = ['fontSize', 'dataLabelFontSize', 'catAxisLabelFontSize', 'valAxisLabelFontSize'];
+const FONT_KEYS = ['fontSize', 'dataLabelFontSize', 'catAxisLabelFontSize', 'valAxisLabelFontSize', 'legendFontSize'];
 
 function sx(o) {
     const r = { ...o };
@@ -1017,6 +1135,62 @@ function pptxBarChart(pptx, slide, labels, values, opts = {}) {
     }));
 }
 
+// Barras empilhadas: series = [{ name, values, color }]
+function pptxStackedBar(pptx, slide, labels, series, o = {}) {
+    const horizontal = o.horizontal !== false;
+    const L = horizontal ? labels.slice().reverse() : labels.slice();
+    slide.addChart(pptx.charts.BAR, series.map(sr => ({
+        name: sr.name,
+        labels: L,
+        values: (horizontal ? sr.values.slice().reverse() : sr.values.slice()).map(v => Math.round(v * 100) / 100)
+    })), sx({
+        x: o.x ?? AREA.x, y: o.y ?? AREA.top, w: o.w ?? AREA.w, h: o.h ?? 4.5,
+        barDir: horizontal ? 'bar' : 'col',
+        barGrouping: 'stacked',
+        barGapWidthPct: 40,
+        chartColors: series.map(sr => sr.color),
+        showLegend: true,
+        legendPos: 'b',
+        legendFontSize: o.legendSize || 13,
+        legendColor: COLOR.text,
+        legendFontFace: 'Calibri',
+        showTitle: false,
+        showValue: false,
+        catAxisLabelFontSize: o.catSize || 13,
+        catAxisLabelColor: COLOR.text,
+        catAxisLabelFontFace: 'Calibri',
+        valAxisLabelFontSize: 10,
+        valAxisLabelColor: COLOR.muted,
+        valAxisLabelFormatCode: o.format || '"R$" #,##0',
+        valGridLine: { color: 'E6D8C3', size: 0.5 },
+        catGridLine: { style: 'none' }
+    }));
+}
+
+// Colunas de uma cor só
+function pptxColChart(pptx, slide, labels, values, color, o = {}) {
+    slide.addChart(pptx.charts.BAR, [{ name: o.name || 'Total', labels, values: values.map(v => Math.round(v * 100) / 100) }], sx({
+        x: o.x, y: o.y, w: o.w, h: o.h,
+        barDir: 'col',
+        barGapWidthPct: 45,
+        chartColors: [color],
+        showLegend: false,
+        showTitle: false,
+        showValue: true,
+        dataLabelFontSize: 12,
+        dataLabelFontBold: true,
+        dataLabelColor: COLOR.text,
+        dataLabelFontFace: 'Calibri',
+        dataLabelFormatCode: o.format || '#,##0',
+        catAxisLabelFontSize: 13,
+        catAxisLabelColor: COLOR.text,
+        catAxisLabelFontFace: 'Calibri',
+        valAxisHidden: true,
+        valGridLine: { style: 'none' },
+        catGridLine: { style: 'none' }
+    }));
+}
+
 function pptxDoughnut(pptx, slide, name, rows) {
     slide.addChart(pptx.charts.DOUGHNUT, [{
         name,
@@ -1052,6 +1226,9 @@ function slideTitle(s) {
         case 'abast': return 'Abastecimentos';
         case 'custos': return 'Custos da frota';
         case 'ranking': return 'Ranking de veículos';
+        case 'comparativo': return 'Gasto por veículo';
+        case 'meses': return 'Últimos 3 meses';
+        case 'veiculo': return truncate(s.vehicle.label, 40);
         default: return 'SSOT';
     }
 }
@@ -1179,6 +1356,77 @@ function drawSlideBody(pptx, slide, s) {
                 put(slide, brl(r.value), { x: X + 8.0, y, w: 2.78, h: 0.56, fontSize: 20, bold: true, color: r.color, align: 'right', valign: 'middle' });
             });
             put(slide, `Total: ${brl(c.total)}`, { x: X + 5.4, y: 4.9, w: 5.38, h: 0.6, fontSize: 22, bold: true, color: COLOR.navy });
+            break;
+        }
+
+        case 'comparativo': {
+            if (s.empty) { noDataSlide(slide, 'Sem custos por veículo no período.'); break; }
+            const list = fleet.vehiclesDetail.filter(v => v.cost > 0).slice(0, 8);
+            pptxStackedBar(pptx, slide, list.map(v => `${v.label} (${brlCompact(v.cost)})`), [
+                { name: 'Combustível', values: list.map(v => v.fuel), color: COLOR.amber },
+                { name: 'Serviços', values: list.map(v => v.serv), color: COLOR.blue },
+                { name: 'Despesas', values: list.map(v => v.desp), color: COLOR.purple }
+            ], { h: 4.6 });
+            if (qualityNote(fleet)) put(slide, qualityNote(fleet), { x: X, y: 6.3, w: 8.6, h: 0.3, fontSize: 11, color: COLOR.red });
+            break;
+        }
+
+        case 'meses': {
+            if (s.empty) { noDataSlide(slide, 'Sem dados nos últimos 3 meses.'); break; }
+            const ms = _ctx.months;
+            const labels = ms.map(m => m.label);
+            const gap = 0.25, cw = (W - 2 * gap) / 3;
+            const titles = ['Solicitações', 'Km rodados', 'Custo da frota'];
+            titles.forEach((t, i) => put(slide, t, { x: X + i * (cw + gap), y: 1.5, w: cw, h: 0.45, fontSize: 18, bold: true, color: COLOR.navy, align: 'center', valign: 'middle' }));
+            pptxColChart(pptx, slide, labels, ms.map(m => m.solicitacoes), COLOR.red, { x: X, y: 1.95, w: cw, h: 4.2, name: 'Solicitações' });
+            pptxColChart(pptx, slide, labels, ms.map(m => m.km), COLOR.green, { x: X + cw + gap, y: 1.95, w: cw, h: 4.2, name: 'Km', format: '#,##0' });
+            pptxStackedBar(pptx, slide, labels, [
+                { name: 'Combustível', values: ms.map(m => m.fuel), color: COLOR.amber },
+                { name: 'Serviços', values: ms.map(m => m.serv), color: COLOR.blue },
+                { name: 'Despesas', values: ms.map(m => m.desp), color: COLOR.purple }
+            ], { horizontal: false, x: X + 2 * (cw + gap), y: 1.95, w: cw, h: 4.2, legendSize: 11, catSize: 13 });
+            break;
+        }
+
+        case 'veiculo': {
+            const v = s.vehicle;
+            const cards = [
+                { v: v.km > 0 ? nf(v.km, 1) + ' km' : '—', l: 'Km rodados', c: COLOR.navy },
+                { v: nf(v.trips), l: 'Percursos', c: COLOR.teal },
+                { v: v.liters > 0 ? nf(v.liters, 1) + ' L' : '—', l: 'Litros', c: COLOR.amber },
+                { v: v.fuel > 0 ? brlCompact(v.fuel) : '—', l: 'Combustível', c: COLOR.amber },
+                { v: v.cost > 0 ? brlCompact(v.cost) : '—', l: 'Custo total', c: COLOR.red },
+                { v: v.costPerKm ? brl(v.costPerKm) : '—', l: 'Custo por km', c: COLOR.green }
+            ];
+            const cw = 3.05, ch = 1.35;
+            cards.forEach((c, i) => {
+                const col = i % 2, row = Math.floor(i / 2);
+                statCard(pptx, slide, X + col * (cw + 0.2), 1.6 + row * (ch + 0.15), cw, ch, c.v, c.l, c.c, { v: 26, l: 13 });
+            });
+
+            const parts = [
+                { label: 'Combustível', value: v.fuel, color: COLOR.amber },
+                { label: 'Serviços', value: v.serv, color: COLOR.blue },
+                { label: 'Despesas', value: v.desp, color: COLOR.purple }
+            ];
+            const rx = X + 2 * cw + 0.6;
+            if (v.cost > 0) {
+                slide.addChart(pptx.charts.DOUGHNUT, [{ name: 'Custos', labels: parts.filter(p => p.value > 0).map(p => p.label), values: parts.filter(p => p.value > 0).map(p => Math.round(p.value * 100) / 100) }], sx({
+                    x: rx, y: 1.5, w: 4.0, h: 3.2, holeSize: 55,
+                    chartColors: parts.filter(p => p.value > 0).map(p => p.color),
+                    showLegend: false, showTitle: false, showPercent: true, showValue: false, showLabel: false,
+                    dataLabelColor: COLOR.white, dataLabelFontSize: 14, dataLabelFontBold: true, dataLabelFontFace: 'Calibri'
+                }));
+                parts.forEach((p, i) => {
+                    const y = 4.8 + i * 0.42;
+                    box(pptx, slide, 'RECTANGLE', { x: rx + 0.1, y: y + 0.08, w: 0.24, h: 0.24, fill: { color: p.color }, line: { color: p.color } });
+                    put(slide, p.label, { x: rx + 0.45, y, w: 1.7, h: 0.4, fontSize: 14, color: COLOR.text, valign: 'middle' });
+                    put(slide, brl(p.value), { x: rx + 2.1, y, w: 1.9, h: 0.4, fontSize: 14, bold: true, color: p.color, align: 'right', valign: 'middle' });
+                });
+            } else {
+                put(slide, 'Sem custos registrados para este veículo no período.', { x: rx, y: 2.4, w: 4.0, h: 1.2, fontSize: 16, color: COLOR.muted, align: 'center', valign: 'middle' });
+            }
+            if (v.kmPerLiter) put(slide, `Consumo médio: ${nf(v.kmPerLiter, 1)} km/L`, { x: X, y: 6.3, w: 6, h: 0.3, fontSize: 12, color: COLOR.muted });
             break;
         }
 
@@ -1343,6 +1591,20 @@ function injectPreviewStyle() {
         .pres-table td { border-bottom-color: #E6D8C3; }
         .pres-table tbody tr:nth-child(even) td { background: #FBF1E0; }
 
+        .pres-stack { display: flex; }
+        .pres-seg { display: block; height: 100%; }
+        .pres-legend-inline { display: flex; gap: 2.5cqw; margin-top: 1.6cqw; font-size: 1.3cqw; color: #3C1810; align-items: center; justify-content: center; }
+        .pres-legend-inline i { display: inline-block; width: 1.2cqw; height: 1.2cqw; border-radius: .3cqw; margin-right: .6cqw; vertical-align: -.1cqw; }
+        .pres-months { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2cqw; height: 31cqw; }
+        .pres-mcol { display: flex; flex-direction: column; min-width: 0; }
+        .pres-mtitle { font-weight: 700; font-size: 1.5cqw; text-align: center; margin-bottom: .8cqw; color: #3C1810; }
+        .pres-mplot { flex: 1; display: flex; align-items: flex-end; justify-content: space-around; gap: 1cqw; border-bottom: .15cqw solid #E6D8C3; min-height: 0; }
+        .pres-mbar { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-width: 0; }
+        .pres-mbar em { font-style: normal; font-size: 1.1cqw; font-weight: 700; color: #3C1810; margin-bottom: .4cqw; white-space: nowrap; }
+        .pres-mfill { width: 68%; display: flex; flex-direction: column-reverse; border-radius: .3cqw .3cqw 0 0; overflow: hidden; background: transparent; }
+        .pres-mfill b { display: block; width: 100%; }
+        .pres-mlabels { display: flex; justify-content: space-around; font-size: 1.1cqw; color: #8A7466; padding-top: .5cqw; }
+        .pres-vnote { margin-top: 1.6cqw; text-align: center; font-size: 1.4cqw; color: #8A7466; }
         .pres-note { position: absolute; left: 10cqw; bottom: 8cqw; right: 20cqw; font-size: 1.1cqw; color: #C0504D; }
 
         /* logo e rodapé dos slides de dados */
